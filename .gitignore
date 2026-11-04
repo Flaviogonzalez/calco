@@ -1,0 +1,25 @@
+# Rust
+target/
+
+# Binarios de terceros (se bajan con vendor/fetch-pdfium.sh)
+vendor/pdfium/
+vendor/tessdata/
+spike/vendor/pdfium/
+
+# Salidas generadas por el spike
+spike/out/
+
+# Corpus: vive en cnv-etl, nunca se copia acá
+*.pdf
+
+# Editores / SO
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Store local por defecto del engine
+.store/
+
+# Copia manual de la v3, anterior al repo
+.v3-backup/

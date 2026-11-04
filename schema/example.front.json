@@ -1,0 +1,890 @@
+{
+  "front_version": [
+    4,
+    0
+  ],
+  "origin": "1220c35b21d6ca39aa7cc3b79a705d989f1a6e88b99ab43988d74048799e3db926a3",
+  "back": "12203c482346f375027677fa8a0d6830a32714d4f13f9e94c2d9e215e0ac205ad4e5",
+  "meta": {
+    "title": {
+      "text": "Estados contables",
+      "runs": [
+        {
+          "len": 17,
+          "font": "Arial",
+          "size": 16.0,
+          "color": "#000000",
+          "bold": true
+        }
+      ],
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 0,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        }
+      ]
+    },
+    "authors": [
+      "Ernst y Young"
+    ],
+    "date": "2026-08-31",
+    "subject": "Estados contables al 30 de junio de 2026",
+    "keywords": [
+      "balance"
+    ]
+  },
+  "styles": [
+    {
+      "id": "cuerpo",
+      "name": "Cuerpo",
+      "kind": "paragraph",
+      "origin": "inferred",
+      "format": {
+        "align": "justify",
+        "indent": {
+          "left": 0.0,
+          "right": 0.0,
+          "first_line": 12.0
+        },
+        "space_before": 0.0,
+        "space_after": 6.0,
+        "line_height": 1.15
+      },
+      "char": {
+        "font": "Arial",
+        "size": 9.0,
+        "color": "#000000"
+      }
+    },
+    {
+      "id": "encabezado-1",
+      "name": "Encabezado 1",
+      "kind": "paragraph",
+      "based_on": "cuerpo",
+      "origin": "inferred",
+      "format": {
+        "align": "justify",
+        "indent": {
+          "left": 0.0,
+          "right": 0.0,
+          "first_line": 12.0
+        },
+        "space_before": 0.0,
+        "space_after": 6.0,
+        "line_height": 1.15
+      },
+      "char": {
+        "font": "Arial",
+        "size": 11.0,
+        "color": "#000000",
+        "bold": true
+      }
+    },
+    {
+      "id": "tabla",
+      "name": "Tabla",
+      "kind": "table",
+      "based_on": "cuerpo",
+      "origin": "inferred",
+      "format": {
+        "align": "justify",
+        "indent": {
+          "left": 0.0,
+          "right": 0.0,
+          "first_line": 12.0
+        },
+        "space_before": 0.0,
+        "space_after": 6.0,
+        "line_height": 1.15
+      },
+      "char": {
+        "font": "Arial",
+        "size": 8.0,
+        "color": "#000000"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "from": 0,
+      "page": {
+        "width": 595.0,
+        "height": 842.0
+      },
+      "margins": {
+        "top": 72.0,
+        "right": 56.0,
+        "bottom": 72.0,
+        "left": 56.0
+      },
+      "columns": 1,
+      "headers": [
+        {
+          "on": "all",
+          "blocks": [
+            {
+              "kind": "paragraph",
+              "text": "PGA VALORES S.A.",
+              "runs": [
+                {
+                  "len": 16,
+                  "font": "Arial",
+                  "size": 9.0,
+                  "color": "#000000"
+                }
+              ],
+              "style": "cuerpo",
+              "format": {
+                "align": "justify",
+                "indent": {
+                  "left": 0.0,
+                  "right": 0.0,
+                  "first_line": 12.0
+                },
+                "space_before": 0.0,
+                "space_after": 6.0,
+                "line_height": 1.15
+              },
+              "source": [
+                {
+                  "kind": "surface",
+                  "surface": 0,
+                  "bbox": {
+                    "x0": 0.0,
+                    "y0": 0.0,
+                    "x1": 10.0,
+                    "y1": 10.0
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "footers": []
+    }
+  ],
+  "blocks": [
+    {
+      "kind": "heading",
+      "level": 1,
+      "text": "Balance",
+      "runs": [
+        {
+          "len": 7,
+          "font": "Arial",
+          "size": 11.0,
+          "color": "#000000",
+          "bold": true
+        }
+      ],
+      "style": "encabezado-1",
+      "format": {
+        "align": "justify",
+        "indent": {
+          "left": 0.0,
+          "right": 0.0,
+          "first_line": 12.0
+        },
+        "space_before": 0.0,
+        "space_after": 6.0,
+        "line_height": 1.15
+      },
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 0,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "text": "Las cifras están en pesos¹",
+      "runs": [
+        {
+          "len": 20,
+          "font": "Arial",
+          "size": 9.0,
+          "color": "#000000"
+        },
+        {
+          "len": 5,
+          "font": "Arial",
+          "size": 9.0,
+          "color": "#000000",
+          "bold": true,
+          "underline": true,
+          "link": "https://www.cnv.gov.ar"
+        },
+        {
+          "len": 1,
+          "font": "Arial",
+          "size": 6.0,
+          "color": "#000000",
+          "script": "super",
+          "note": "n1"
+        }
+      ],
+      "style": "cuerpo",
+      "format": {
+        "align": "justify",
+        "indent": {
+          "left": 0.0,
+          "right": 0.0,
+          "first_line": 12.0
+        },
+        "space_before": 0.0,
+        "space_after": 6.0,
+        "line_height": 1.15
+      },
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 0,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        }
+      ]
+    },
+    {
+      "kind": "list",
+      "ordered": true,
+      "start": 1,
+      "numbering": "lower_alpha",
+      "delimiter": "paren",
+      "items": [
+        [
+          {
+            "kind": "paragraph",
+            "text": "Caja y bancos",
+            "runs": [
+              {
+                "len": 13,
+                "font": "Arial",
+                "size": 9.0,
+                "color": "#000000"
+              }
+            ],
+            "style": "cuerpo",
+            "format": {
+              "align": "justify",
+              "indent": {
+                "left": 0.0,
+                "right": 0.0,
+                "first_line": 12.0
+              },
+              "space_before": 0.0,
+              "space_after": 6.0,
+              "line_height": 1.15
+            },
+            "source": [
+              {
+                "kind": "surface",
+                "surface": 0,
+                "bbox": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 10.0,
+                  "y1": 10.0
+                }
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "kind": "paragraph",
+            "text": "Inversiones",
+            "runs": [
+              {
+                "len": 11,
+                "font": "Arial",
+                "size": 9.0,
+                "color": "#000000"
+              }
+            ],
+            "style": "cuerpo",
+            "format": {
+              "align": "justify",
+              "indent": {
+                "left": 0.0,
+                "right": 0.0,
+                "first_line": 12.0
+              },
+              "space_before": 0.0,
+              "space_after": 6.0,
+              "line_height": 1.15
+            },
+            "source": [
+              {
+                "kind": "surface",
+                "surface": 0,
+                "bbox": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 10.0,
+                  "y1": 10.0
+                }
+              }
+            ]
+          }
+        ]
+      ],
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 0,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "style": "tabla",
+      "columns": [
+        {
+          "align": "left",
+          "width": 0.5
+        },
+        {
+          "align": "right",
+          "width": 0.25
+        },
+        {
+          "align": "right",
+          "width": 0.25
+        }
+      ],
+      "label_columns": 1,
+      "head": [
+        {
+          "format": {},
+          "cells": [
+            {
+              "col": 1,
+              "row_span": 1,
+              "col_span": 2,
+              "align": "center",
+              "valign": "bottom",
+              "text": "Ejercicio",
+              "blocks": [
+                {
+                  "kind": "paragraph",
+                  "text": "Ejercicio",
+                  "runs": [
+                    {
+                      "len": 9,
+                      "font": "Arial",
+                      "size": 9.0,
+                      "color": "#000000"
+                    }
+                  ],
+                  "style": "cuerpo",
+                  "format": {
+                    "align": "justify",
+                    "indent": {
+                      "left": 0.0,
+                      "right": 0.0,
+                      "first_line": 12.0
+                    },
+                    "space_before": 0.0,
+                    "space_after": 6.0,
+                    "line_height": 1.15
+                  },
+                  "source": [
+                    {
+                      "kind": "surface",
+                      "surface": 0,
+                      "bbox": {
+                        "x0": 0.0,
+                        "y0": 0.0,
+                        "x1": 10.0,
+                        "y1": 10.0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "format": {},
+          "cells": [
+            {
+              "col": 0,
+              "row_span": 2,
+              "col_span": 1,
+              "align": "left",
+              "valign": "top",
+              "text": "Caja",
+              "blocks": [
+                {
+                  "kind": "paragraph",
+                  "text": "Caja",
+                  "runs": [
+                    {
+                      "len": 4,
+                      "font": "Arial",
+                      "size": 9.0,
+                      "color": "#000000"
+                    }
+                  ],
+                  "style": "cuerpo",
+                  "format": {
+                    "align": "justify",
+                    "indent": {
+                      "left": 0.0,
+                      "right": 0.0,
+                      "first_line": 12.0
+                    },
+                    "space_before": 0.0,
+                    "space_after": 6.0,
+                    "line_height": 1.15
+                  },
+                  "source": [
+                    {
+                      "kind": "surface",
+                      "surface": 0,
+                      "bbox": {
+                        "x0": 0.0,
+                        "y0": 0.0,
+                        "x1": 10.0,
+                        "y1": 10.0
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "col": 1,
+              "row_span": 1,
+              "col_span": 1,
+              "align": "right",
+              "valign": "top",
+              "text": "$ 1.234",
+              "money": {
+                "num": "1234",
+                "currency": "$"
+              },
+              "blocks": [
+                {
+                  "kind": "paragraph",
+                  "text": "$ 1.234",
+                  "runs": [
+                    {
+                      "len": 7,
+                      "font": "Arial",
+                      "size": 9.0,
+                      "color": "#000000"
+                    }
+                  ],
+                  "style": "cuerpo",
+                  "format": {
+                    "align": "justify",
+                    "indent": {
+                      "left": 0.0,
+                      "right": 0.0,
+                      "first_line": 12.0
+                    },
+                    "space_before": 0.0,
+                    "space_after": 6.0,
+                    "line_height": 1.15
+                  },
+                  "source": [
+                    {
+                      "kind": "surface",
+                      "surface": 0,
+                      "bbox": {
+                        "x0": 0.0,
+                        "y0": 0.0,
+                        "x1": 10.0,
+                        "y1": 10.0
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "col": 2,
+              "row_span": 1,
+              "col_span": 1,
+              "align": "right",
+              "valign": "top",
+              "text": "12,5%",
+              "percent": "12.5",
+              "blocks": [
+                {
+                  "kind": "paragraph",
+                  "text": "12,5%",
+                  "runs": [
+                    {
+                      "len": 5,
+                      "font": "Arial",
+                      "size": 9.0,
+                      "color": "#000000"
+                    }
+                  ],
+                  "style": "cuerpo",
+                  "format": {
+                    "align": "justify",
+                    "indent": {
+                      "left": 0.0,
+                      "right": 0.0,
+                      "first_line": 12.0
+                    },
+                    "space_before": 0.0,
+                    "space_after": 6.0,
+                    "line_height": 1.15
+                  },
+                  "source": [
+                    {
+                      "kind": "surface",
+                      "surface": 0,
+                      "bbox": {
+                        "x0": 0.0,
+                        "y0": 0.0,
+                        "x1": 10.0,
+                        "y1": 10.0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "format": {
+            "bold": true,
+            "indent": 1,
+            "rules_above": 2
+          },
+          "cells": [
+            {
+              "col": 1,
+              "row_span": 1,
+              "col_span": 1,
+              "align": "right",
+              "valign": "top",
+              "fill": "#D9D9D9",
+              "text": "(582.217.367)",
+              "num": "-582217367",
+              "blocks": [
+                {
+                  "kind": "paragraph",
+                  "text": "(582.217.367)",
+                  "runs": [
+                    {
+                      "len": 13,
+                      "font": "Arial",
+                      "size": 9.0,
+                      "color": "#000000"
+                    }
+                  ],
+                  "style": "cuerpo",
+                  "format": {
+                    "align": "justify",
+                    "indent": {
+                      "left": 0.0,
+                      "right": 0.0,
+                      "first_line": 12.0
+                    },
+                    "space_before": 0.0,
+                    "space_after": 6.0,
+                    "line_height": 1.15
+                  },
+                  "source": [
+                    {
+                      "kind": "surface",
+                      "surface": 0,
+                      "bbox": {
+                        "x0": 0.0,
+                        "y0": 0.0,
+                        "x1": 10.0,
+                        "y1": 10.0
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "col": 2,
+              "row_span": 1,
+              "col_span": 1,
+              "align": "right",
+              "valign": "top",
+              "text": "30/06/2026",
+              "date": "2026-06-30",
+              "blocks": [
+                {
+                  "kind": "paragraph",
+                  "text": "30/06/2026",
+                  "runs": [
+                    {
+                      "len": 10,
+                      "font": "Arial",
+                      "size": 9.0,
+                      "color": "#000000"
+                    }
+                  ],
+                  "style": "cuerpo",
+                  "format": {
+                    "align": "justify",
+                    "indent": {
+                      "left": 0.0,
+                      "right": 0.0,
+                      "first_line": 12.0
+                    },
+                    "space_before": 0.0,
+                    "space_after": 6.0,
+                    "line_height": 1.15
+                  },
+                  "source": [
+                    {
+                      "kind": "surface",
+                      "surface": 0,
+                      "bbox": {
+                        "x0": 0.0,
+                        "y0": 0.0,
+                        "x1": 10.0,
+                        "y1": 10.0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "foot": [],
+      "caption": [
+        {
+          "kind": "paragraph",
+          "text": "Cuadro 1: disponibilidades",
+          "runs": [
+            {
+              "len": 26,
+              "font": "Arial",
+              "size": 9.0,
+              "color": "#000000"
+            }
+          ],
+          "style": "cuerpo",
+          "format": {
+            "align": "justify",
+            "indent": {
+              "left": 0.0,
+              "right": 0.0,
+              "first_line": 12.0
+            },
+            "space_before": 0.0,
+            "space_after": 6.0,
+            "line_height": 1.15
+          },
+          "source": [
+            {
+              "kind": "surface",
+              "surface": 0,
+              "bbox": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 10.0,
+                "y1": 10.0
+              }
+            }
+          ]
+        }
+      ],
+      "rules_below": 2,
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 0,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        },
+        {
+          "kind": "surface",
+          "surface": 1,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        }
+      ]
+    },
+    {
+      "kind": "rule",
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 1,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        }
+      ]
+    },
+    {
+      "kind": "figure",
+      "image": "12208f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c",
+      "caption": [],
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 1,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "text": "Sello",
+      "runs": [
+        {
+          "len": 5,
+          "font": "Arial",
+          "size": 9.0,
+          "color": "#000000",
+          "confidence": 0.71
+        }
+      ],
+      "style": "cuerpo",
+      "format": {
+        "align": "justify",
+        "indent": {
+          "left": 0.0,
+          "right": 0.0,
+          "first_line": 12.0
+        },
+        "space_before": 0.0,
+        "space_after": 6.0,
+        "line_height": 1.15
+      },
+      "angle": 90.0,
+      "confidence": 0.71,
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 1,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        }
+      ]
+    },
+    {
+      "kind": "gap",
+      "reason": {
+        "other": "unmapped_font"
+      },
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 2
+        }
+      ]
+    }
+  ],
+  "notes": [
+    {
+      "id": "n1",
+      "place": "foot",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "text": "Moneda homogénea.",
+          "runs": [
+            {
+              "len": 17,
+              "font": "Arial",
+              "size": 9.0,
+              "color": "#000000"
+            }
+          ],
+          "style": "cuerpo",
+          "format": {
+            "align": "justify",
+            "indent": {
+              "left": 0.0,
+              "right": 0.0,
+              "first_line": 12.0
+            },
+            "space_before": 0.0,
+            "space_after": 6.0,
+            "line_height": 1.15
+          },
+          "source": [
+            {
+              "kind": "surface",
+              "surface": 0,
+              "bbox": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 10.0,
+                "y1": 10.0
+              }
+            }
+          ]
+        }
+      ],
+      "source": [
+        {
+          "kind": "surface",
+          "surface": 0,
+          "bbox": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 10.0,
+            "y1": 10.0
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+[package]
+name = "router"
+description = "Router: identifica cada blob por sus bytes y se lo pasa al adaptador que lo reclama"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ir.workspace = true
+store.workspace = true
+broker.workspace = true
+
+[lints]
+workspace = true

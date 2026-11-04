@@ -1,0 +1,20 @@
+[package]
+name = "adapter-docx"
+description = "Adaptador de docx: los estilos y las tablas de Word, traducidos directo al frontend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ir.workspace = true
+broker.workspace = true
+quick-xml = "0.37"
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+store.workspace = true
+front.workspace = true
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[lints]
+workspace = true

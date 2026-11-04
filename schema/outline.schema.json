@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Outline",
+  "description": "El estado sobre el que trabajan las reglas: lo que entra a cada una y lo que sale.",
+  "type": "object",
+  "properties": {
+    "candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Candidate"
+      }
+    },
+    "classes": {
+      "description": "De la más grande a la más chica. Al final, la clase `i` es el nivel `i + 1`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Class"
+      }
+    }
+  },
+  "required": [
+    "candidates",
+    "classes"
+  ],
+  "$defs": {
+    "Candidate": {
+      "description": "Un encabezado del documento, con lo que las reglas pueden mirar.",
+      "type": "object",
+      "properties": {
+        "block": {
+          "description": "Su índice entre los bloques del documento.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "declared": {
+          "description": "Lo que declaró el adaptador, si declaró algo.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Role"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "description": "Lo que decidieron las reglas hasta ahora.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Role"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "description": "Tamaño de letra relativo al cuerpo de su hoja (1 = cuerpo).",
+          "type": "number",
+          "format": "float"
+        },
+        "surface": {
+          "description": "La primera superficie de donde sale, si sale de una.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "block",
+        "size",
+        "bold",
+        "text"
+      ]
+    },
+    "Class": {
+      "description": "Encabezados sin rol todavía, de tamaño parecido.",
+      "type": "object",
+      "properties": {
+        "members": {
+          "description": "Índices en `Outline::candidates`.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "size": {
+          "description": "El tamaño más grande de la clase.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "size",
+        "members"
+      ]
+    },
+    "Role": {
+      "description": "El papel de un encabezado en el documento.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "title",
+            "subtitle"
+          ]
+        },
+        {
+          "description": "De 1 a `MAX_LEVEL`.",
+          "type": "object",
+          "properties": {
+            "heading": {
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "heading"
+          ]
+        },
+        {
+          "description": "No es parte de la estructura (un encabezado de página, una firma): queda como párrafo.",
+          "type": "string",
+          "const": "body"
+        }
+      ]
+    }
+  }
+}

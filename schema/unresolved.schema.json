@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Unresolved",
+  "description": "`*.unresolved`: 1 caso que va a cuarentena.",
+  "type": "object",
+  "properties": {
+    "detail": {
+      "type": "string"
+    },
+    "input": {
+      "$ref": "#/$defs/Hash"
+    },
+    "reason": {
+      "$ref": "#/$defs/Reason"
+    },
+    "stage": {
+      "type": "string"
+    },
+    "surface": {
+      "description": "La superficie del documento, si el caso es de una sola: el documento la conserva como\nun bloque `gap`.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "stage",
+    "input",
+    "reason",
+    "detail"
+  ],
+  "$defs": {
+    "Hash": {
+      "description": "Multihash SHA2-256 en hexadecimal: `1220` + 64 dígitos.",
+      "type": "string",
+      "pattern": "^1220[0-9a-f]{64}$"
+    },
+    "Reason": {
+      "description": "Motivos tipados de cuarentena.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "broken_xref",
+            "encrypted_without_key",
+            "page_corrupt",
+            "no_text_layer",
+            "unrecoverable_unicode",
+            "pattern_without_pass",
+            "pass_did_not_converge",
+            "ambiguous_reading_order",
+            "unresolved_table_grid"
+          ]
+        },
+        {
+          "description": "Ningún adaptador reconoce el formato.",
+          "type": "string",
+          "const": "unrecognized"
+        },
+        {
+          "description": "Formato reconocido que el engine no procesa (por ejemplo `docx` subido como PDF).",
+          "type": "object",
+          "properties": {
+            "unsupported_format": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "unsupported_format"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "other": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "other"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Toc",
+  "description": "La jerarquía que declara el documento (los marcadores de un PDF, el `nav` de un EPUB),\nde un adaptador que la tiene pero no entrega el frontend completo. El host la empareja\ncon los encabezados del documento reconstruido.",
+  "type": "object",
+  "properties": {
+    "entries": {
+      "description": "En el orden del documento.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TocEntry"
+      }
+    }
+  },
+  "required": [
+    "entries"
+  ],
+  "$defs": {
+    "BBox": {
+      "type": "object",
+      "properties": {
+        "x0": {
+          "type": "number",
+          "format": "float"
+        },
+        "x1": {
+          "type": "number",
+          "format": "float"
+        },
+        "y0": {
+          "type": "number",
+          "format": "float"
+        },
+        "y1": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ]
+    },
+    "Region": {
+      "description": "Una parte del origen. Cada tecnología agrega la suya (un párrafo de docx, un rango de una\nhoja de cálculo) como variante nueva.",
+      "oneOf": [
+        {
+          "description": "Una caja en una superficie del backend (`Back::surfaces[surface]`), en sus coordenadas;\nsin caja, la superficie entera.",
+          "type": "object",
+          "properties": {
+            "bbox": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BBox"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "surface"
+            },
+            "surface": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "surface"
+          ]
+        },
+        {
+          "description": "Un elemento del cuerpo de un documento con estructura propia (un párrafo o una tabla de\nun docx), por su posición entre los elementos del cuerpo.",
+          "type": "object",
+          "properties": {
+            "index": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "element"
+            }
+          },
+          "required": [
+            "kind",
+            "index"
+          ]
+        }
+      ]
+    },
+    "TocEntry": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "description": "1 es el primer nivel. Puede pasar de `MAX_LEVEL`: el que arma la jerarquía lo acota.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "target": {
+          "description": "A dónde lleva, si se sabe.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Region"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "description": "Tal como lo declara el documento.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "level"
+      ]
+    }
+  }
+}

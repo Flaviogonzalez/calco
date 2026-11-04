@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Código descartable con sus propias dependencias (pdfium-render, lopdf).
+exclude = ["spike"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+ir = { path = "crates/ir" }
+store = { path = "crates/store" }
+broker = { path = "crates/broker" }
+router = { path = "crates/router" }
+adapter-pdf = { path = "crates/adapter-pdf" }
+adapter-zip = { path = "crates/adapter-zip" }
+adapter-docx = { path = "crates/adapter-docx" }
+adapter-pandoc = { path = "crates/adapter-pandoc" }
+layout = { path = "crates/layout" }
+outline = { path = "crates/outline" }
+front = { path = "crates/front" }
+debugger = { path = "crates/debugger" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+schemars = "1"
+
+[workspace.lints.clippy]
+# Unresolved pesa ~160 bytes y viaja en Vec<Result<_, Unresolved>>, fuera de caminos
+# calientes; boxearlo solo agregaría ruido en cada etapa.
+result_large_err = "allow"

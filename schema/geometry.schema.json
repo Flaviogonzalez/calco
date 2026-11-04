@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SurfaceGeometry",
+  "type": "object",
+  "properties": {
+    "fills": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Fill"
+      }
+    },
+    "glyphs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Glyph"
+      }
+    },
+    "height": {
+      "type": "number",
+      "format": "float"
+    },
+    "images": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ImageBox"
+      }
+    },
+    "ir_version": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LinkBox"
+      }
+    },
+    "rotation": {
+      "description": "`/Rotate` que se aplicó para llegar al espacio de visualización (0, 90, 180, 270).",
+      "type": "integer",
+      "format": "uint16",
+      "default": 0,
+      "maximum": 65535,
+      "minimum": 0
+    },
+    "strokes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Stroke"
+      }
+    },
+    "text_objects": {
+      "description": "Objetos de texto de la página (≈ operadores `Tj`/`TJ`), dibujen o no algún glifo.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "width": {
+      "type": "number",
+      "format": "float"
+    }
+  },
+  "required": [
+    "ir_version",
+    "width",
+    "height",
+    "text_objects",
+    "glyphs",
+    "strokes",
+    "images"
+  ],
+  "$defs": {
+    "BBox": {
+      "type": "object",
+      "properties": {
+        "x0": {
+          "type": "number",
+          "format": "float"
+        },
+        "x1": {
+          "type": "number",
+          "format": "float"
+        },
+        "y0": {
+          "type": "number",
+          "format": "float"
+        },
+        "y1": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ]
+    },
+    "Fill": {
+      "description": "Rectángulo relleno que no es fino: sombreado de filas, recuadros, máscaras blancas que\ntapan contenido. Los que cubren casi toda la página (fondos) no se incluyen.",
+      "type": "object",
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "color": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        }
+      },
+      "required": [
+        "bbox"
+      ]
+    },
+    "Glyph": {
+      "type": "object",
+      "properties": {
+        "angle": {
+          "description": "Grados en sentido horario respecto de la horizontal de lectura, en [0, 360).\n0 es texto normal; 90, texto que baja; 270, texto que sube (sellos, márgenes).",
+          "type": "number",
+          "format": "float"
+        },
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "color": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "confidence": {
+          "description": "Confianza en [0, 1] cuando el glifo lo produjo un modelo (OCR); `None` si viene del PDF.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "font": {
+          "type": "string"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "object": {
+          "description": "Índice del objeto de texto (≈ operador `Tj`/`TJ`) que lo dibuja.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "origin": {
+          "description": "Origen sobre la baseline.",
+          "type": "array",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number",
+              "format": "float"
+            },
+            {
+              "type": "number",
+              "format": "float"
+            }
+          ]
+        },
+        "render_mode": {
+          "$ref": "#/$defs/RenderMode"
+        },
+        "size": {
+          "type": "number",
+          "format": "float"
+        },
+        "text": {
+          "type": "string"
+        },
+        "weight": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "text",
+        "bbox",
+        "origin",
+        "size",
+        "font",
+        "italic",
+        "render_mode"
+      ]
+    },
+    "Hash": {
+      "description": "Multihash SHA2-256 en hexadecimal: `1220` + 64 dígitos.",
+      "type": "string",
+      "pattern": "^1220[0-9a-f]{64}$"
+    },
+    "ImageBox": {
+      "type": "object",
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "image": {
+          "description": "La imagen en el store (PNG), si se extrajo. Los escaneos de página entera no se\nguardan: ya son la superficie.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "bbox"
+      ]
+    },
+    "LinkBox": {
+      "description": "Una zona que lleva a una URL (una anotación de vínculo).",
+      "type": "object",
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bbox",
+        "uri"
+      ]
+    },
+    "RenderMode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "fill",
+            "stroke",
+            "fill_stroke",
+            "clip"
+          ]
+        },
+        {
+          "description": "Modo 3: típico del OCR previo superpuesto a un escaneo.",
+          "type": "string",
+          "const": "invisible"
+        }
+      ]
+    },
+    "Stroke": {
+      "description": "Trazo o rectángulo fino: rayas de totales, bordes de celda.",
+      "type": "object",
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "color": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "filled": {
+          "description": "Word dibuja los bordes como rectángulos rellenos; otros generadores los trazan.",
+          "type": "boolean"
+        },
+        "horizontal": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bbox",
+        "horizontal",
+        "filled"
+      ]
+    }
+  }
+}

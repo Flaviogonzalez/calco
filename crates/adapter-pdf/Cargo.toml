@@ -1,0 +1,20 @@
+[package]
+name = "adapter-pdf"
+description = "Adaptador de PDF: pdfium lleva un PDF a su backend y a la jerarquía de sus marcadores"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ir.workspace = true
+broker.workspace = true
+sha2.workspace = true
+pdfium-render = { version = "0.9.4", default-features = false, features = ["pdfium_latest", "thread_safe"] }
+lopdf = { version = "0.45", default-features = false }
+png = "0.18"
+
+[dev-dependencies]
+store.workspace = true
+
+[lints]
+workspace = true
