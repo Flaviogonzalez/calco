@@ -687,6 +687,7 @@ dependencies = [
 name = "lab"
 version = "0.1.0"
 dependencies = [
+ "adapter-pdf",
  "ir",
  "normalize",
  "serde",
