@@ -20,6 +20,8 @@ use std::process::{Command, Stdio};
 pub struct TesseractConfig {
     exe: PathBuf,
     tessdata: PathBuf,
+    /// Dónde está `osd.traineddata`, si está: sin él no se detecta la orientación.
+    osd: Option<PathBuf>,
     lang: String,
     dpi: u32,
     model: String,
@@ -57,8 +59,9 @@ impl TesseractConfig {
         let model_bytes = std::fs::read(tessdata.join(format!("{lang}.traineddata"))).map_err(|e| e.to_string())?;
         let digest: String = Sha256::digest(&model_bytes).iter().take(6).map(|b| format!("{b:02x}")).collect();
         let dpi = 300;
-        let model = format!("tesseract {version} {lang}.traineddata@{digest} {dpi}dpi gris");
-        Ok(TesseractConfig { exe, tessdata, lang: lang.into(), dpi, model })
+        let osd = [tessdata.clone(), exe.parent().map(|p| p.join("tessdata")).unwrap_or_default()].into_iter().find(|d| d.join("osd.traineddata").exists());
+        let model = format!("tesseract {version} {lang}.traineddata@{digest} {dpi}dpi gris{}", if osd.is_some() { " +osd" } else { "" });
+        Ok(TesseractConfig { exe, tessdata, osd, lang: lang.into(), dpi, model })
     }
 
     pub fn model(&self) -> &str {
@@ -68,6 +71,46 @@ impl TesseractConfig {
     /// Resolución a la que hay que renderizar la superficie.
     pub fn dpi(&self) -> u32 {
         self.dpi
+    }
+
+    /// Cuántos cuartos de vuelta en sentido horario hay que girar la imagen para que el texto
+    /// quede derecho, según el OSD de Tesseract, si responde con confianza. `None` sin
+    /// `osd.traineddata`, en una hoja sin texto suficiente o si duda.
+    pub fn orientation(&self, image: &[u8]) -> Option<u32> {
+        let osd = self.osd.as_ref()?;
+        let mut child = Command::new(&self.exe)
+            .args(["stdin", "stdout", "--psm", "0", "--dpi", &self.dpi.to_string(), "--tessdata-dir"])
+            .arg(osd)
+            .env("OMP_THREAD_LIMIT", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .ok()?;
+        let mut stdin = child.stdin.take()?;
+        let data = image.to_vec();
+        let writer = std::thread::spawn(move || stdin.write_all(&data));
+        let out = child.wait_with_output().ok()?;
+        let _ = writer.join();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<f32>().ok());
+        let (rotate, conf) = (get("Rotate:")?, get("Orientation confidence:")?);
+        (conf >= OSD_MIN_CONFIDENCE).then_some((rotate as u32 / 90) % 4)
+    }
+
+    /// Como [`read`](Self::read), pero si el OSD dice que el texto está girado, lee la imagen
+    /// derecha y devuelve las palabras en las coordenadas de la hoja con su ángulo (90, 180 o
+    /// 270), como cualquier texto girado del PDF.
+    pub fn read_oriented(&self, image: Vec<u8>) -> Result<Vec<Glyph>, String> {
+        match self.orientation(&image) {
+            None | Some(0) => self.read(image),
+            Some(q) => {
+                let (w, h) = pgm_size(&image).ok_or("PGM sin encabezado")?;
+                let k = 72.0 / self.dpi as f32;
+                let words = self.read(rotate_pgm(&image, q))?;
+                Ok(words.into_iter().map(|g| unrotate_word(g, q, w as f32 * k, h as f32 * k)).collect())
+            }
+        }
     }
 
     /// Las palabras de una imagen PGM (P5) en grises renderizada a `dpi()`, con sus cajas en
@@ -104,6 +147,70 @@ impl TesseractConfig {
         }
         Ok(tsv)
     }
+}
+
+/// Por debajo de esta confianza de orientación, el OSD adivina: en la muestra, las hojas
+/// derechas dan valores bajos y las giradas, altos (ver `docs/experimentos/ocr-orientacion.md`).
+const OSD_MIN_CONFIDENCE: f32 = 2.0;
+
+fn pgm_size(pgm: &[u8]) -> Option<(usize, usize)> {
+    let head = String::from_utf8_lossy(&pgm[..32.min(pgm.len())]).into_owned();
+    let mut it = head.split_ascii_whitespace();
+    (it.next()? == "P5").then_some(())?;
+    Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+}
+
+/// La imagen PGM girada `q` cuartos de vuelta en sentido horario.
+pub fn rotate_pgm(pgm: &[u8], q: u32) -> Vec<u8> {
+    let Some((w, h)) = pgm_size(pgm) else { return pgm.to_vec() };
+    let px = &pgm[format!("P5
+{w} {h}
+255
+").len()..];
+    let (nw, nh) = if q % 2 == 1 { (h, w) } else { (w, h) };
+    let mut out = vec![0u8; nw * nh];
+    for y in 0..h {
+        for x in 0..w {
+            let (nx, ny) = match q % 4 {
+                0 => (x, y),
+                1 => (h - 1 - y, x),
+                2 => (w - 1 - x, h - 1 - y),
+                _ => (y, w - 1 - x),
+            };
+            out[ny * nw + nx] = px[y * w + x];
+        }
+    }
+    let mut v = format!("P5
+{nw} {nh}
+255
+").into_bytes();
+    v.extend(out);
+    v
+}
+
+/// Una palabra leída en la imagen girada `q` cuartos (horario), llevada a la hoja de `w × h`
+/// puntos. El texto que hubo que girar 90° para leer sube por la hoja: ángulo 270.
+fn unrotate_word(mut g: Glyph, q: u32, w: f32, h: f32) -> Glyph {
+    let back = |(x, y): (f32, f32)| match q % 4 {
+        1 => (y, h - x),
+        2 => (w - x, h - y),
+        3 => (w - y, x),
+        _ => (x, y),
+    };
+    let b = g.bbox;
+    let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)].map(back);
+    let r2 = |v: f32| (v * 100.0).round() / 100.0;
+    let (xs, ys) = (corners.map(|p| p.0), corners.map(|p| p.1));
+    g.bbox = BBox { x0: r2(xs.iter().copied().fold(f32::MAX, f32::min)), y0: r2(ys.iter().copied().fold(f32::MAX, f32::min)), x1: r2(xs.iter().copied().fold(f32::MIN, f32::max)), y1: r2(ys.iter().copied().fold(f32::MIN, f32::max)) };
+    let o = back(g.origin);
+    g.origin = (r2(o.0), r2(o.1));
+    g.angle = match q % 4 {
+        1 => 270.0,
+        2 => 180.0,
+        3 => 90.0,
+        _ => 0.0,
+    };
+    g
 }
 
 /// Palabras del TSV de Tesseract (nivel 5), con la caja pasada de píxeles a puntos.
@@ -154,6 +261,24 @@ mod tests {
 5\t1\t1\t1\t1\t2\t1200\t600\t300\t50\t71.25\t57.743.319
 5\t1\t1\t1\t1\t3\t1600\t600\t10\t50\t95\t
 ";
+
+    #[test]
+    fn a_word_read_upright_goes_back_to_the_page_with_its_angle() {
+        // Una hoja de 100 × 200 pt con el texto subiendo: girada 90° horario queda de 200 × 100.
+        let w = words_from_tsv(TSV, 300).remove(0);
+        let g = unrotate_word(w.clone(), 1, 100.0, 200.0);
+        assert_eq!(g.angle, 270.0);
+        // Lo que estaba arriba a la izquierda en la imagen derecha queda abajo a la izquierda.
+        assert_eq!((g.bbox.x0, g.bbox.y0, g.bbox.x1, g.bbox.y1), (144.0, 68.0, 156.0, 128.0));
+        assert_eq!(unrotate_word(w.clone(), 0, 100.0, 200.0).bbox, w.bbox);
+        // Ida y vuelta de la imagen.
+        let pgm = [b"P5
+3 2
+255
+".as_slice(), &[1, 2, 3, 4, 5, 6]].concat();
+        assert_eq!(rotate_pgm(&rotate_pgm(&pgm, 1), 3), pgm);
+        assert_eq!(&rotate_pgm(&pgm, 1)[11..], &[4, 1, 5, 2, 6, 3]);
+    }
 
     #[test]
     fn tsv_words_become_glyphs_in_points_with_confidence() {
