@@ -124,7 +124,7 @@ fn unrotate(g: &Glyph, angle: f32) -> Glyph {
 /// Umbral de corte para una línea sin espacios reales: los huecos entre glifos suelen
 /// formar dos grupos (dentro de una palabra y entre palabras) y el corte va en el salto más
 /// grande entre los dos. Si no hay un salto claro, el umbral fijo.
-fn gap_threshold(row: &[&Glyph]) -> f32 {
+pub fn gap_threshold(row: &[&Glyph]) -> f32 {
     let mut gs: Vec<f32> = row.windows(2).map(|w| (w[1].bbox.x0 - w[0].bbox.x1) / size(w[1])).filter(|g| *g < 1.0).collect();
     gs.sort_by(f32::total_cmp);
     let best = gs.windows(2).filter(|w| w[1] >= GAP_WORD_MIN && w[0] <= GAP_INTRA_MAX).max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])));
@@ -137,7 +137,7 @@ fn gap_threshold(row: &[&Glyph]) -> f32 {
 /// Lo que dice el nombre de la fuente manda: el peso que informa el PDF no es confiable
 /// (pdfium da 740 para Times-Roman, 615 para Arial-BoldMT y miles para las fuentes CID). El
 /// peso solo decide cuando el nombre no dice nada (`CIDFont+F3`, `F1`) y es un peso posible.
-pub(crate) fn bold(g: &Glyph) -> bool {
+pub fn bold(g: &Glyph) -> bool {
     let name = g.font.to_lowercase();
     if ["bold", "black", "heavy", "semibold", "demi"].iter().any(|k| name.contains(k)) {
         return true;
@@ -152,7 +152,7 @@ fn generic_font(font: &str) -> bool {
     name.starts_with("CIDFont") || (chars.next().is_some_and(|c| c.is_ascii_uppercase()) && chars.all(|c| c.is_ascii_digit() || c == '_') && name.len() <= 5)
 }
 
-fn size(g: &Glyph) -> f32 {
+pub fn size(g: &Glyph) -> f32 {
     if g.size > 0.5 { g.size } else { g.bbox.height().max(1.0) }
 }
 
