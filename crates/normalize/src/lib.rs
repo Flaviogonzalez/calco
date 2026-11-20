@@ -35,6 +35,7 @@ pub fn surface(g: &SurfaceGeometry) -> NormalSurface {
                     italic: w.italic,
                     color: w.color,
                 })
+                .map(ocr_amount)
                 .collect();
             lines.push(NormalLine { angle, baseline: l.baseline, bbox, words });
         }
@@ -49,6 +50,26 @@ pub fn surface(g: &SurfaceGeometry) -> NormalSurface {
         images: g.images.clone(),
         links: g.links.clone(),
     }
+}
+
+/// Un importe leído por OCR con la puntuación del borde mal: Tesseract pierde el paréntesis
+/// de cierre de los negativos (`(808.781.131`) y pega una comilla o una barra del borde de la
+/// celda (`(52.380.464'`, `13.132.111.467|`). Los dígitos casi siempre están bien (ver
+/// `docs/experimentos/ocr-importes.md`), así que se arregla solo la forma: sin la basura del
+/// final y, si abre paréntesis y no lo cierra, cerrado. El texto nativo no se toca.
+fn ocr_amount(mut w: NormalWord) -> NormalWord {
+    if !w.ocr {
+        return w;
+    }
+    let t = w.text.trim_end_matches(['\'', '|', '`', '´', '’']);
+    let body = t.trim_start_matches('(').trim_end_matches(')');
+    let digits = body.chars().filter(char::is_ascii_digit).count();
+    let shaped = digits >= 4 && body.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') && body.starts_with(|c: char| c.is_ascii_digit());
+    if !shaped {
+        return w;
+    }
+    w.text = if t.starts_with('(') && !t.ends_with(')') { format!("{t})") } else { t.to_string() };
+    w
 }
 
 /// Normaliza el `Back` guardado en `back`: cada superficie va al store con su linaje y el
@@ -108,6 +129,22 @@ mod tests {
         assert_eq!(n.text(), "ab c\nd");
         let w = &n.lines[0].words[0];
         assert_eq!((w.font.as_str(), w.bold, w.ocr, w.confidence), ("Arial", true, false, 1.0));
+    }
+
+    #[test]
+    fn ocr_amounts_get_their_edges_fixed() {
+        let ocr = |text: &str| NormalWord { text: text.into(), bbox: BBox::default(), size: 9.0, font: "ocr".into(), bold: false, italic: false, color: [0, 0, 0], ocr: true, confidence: 0.9 };
+        let fixed = |t: &str| ocr_amount(ocr(t)).text;
+        assert_eq!(fixed("(808.781.131"), "(808.781.131)");
+        assert_eq!(fixed("(52.380.464'"), "(52.380.464)");
+        assert_eq!(fixed("13.132.111.467|"), "13.132.111.467");
+        assert_eq!(fixed("(1.023.160)"), "(1.023.160)");
+        // Lo que no tiene forma de importe no se toca.
+        assert_eq!(fixed("(Nota"), "(Nota");
+        assert_eq!(fixed("(12"), "(12");
+        assert_eq!(fixed("Junio'"), "Junio'");
+        // Ni el texto nativo.
+        assert_eq!(ocr_amount(NormalWord { ocr: false, ..ocr("(808.781.131") }).text, "(808.781.131");
     }
 
     #[test]
