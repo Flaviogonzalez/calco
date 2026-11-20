@@ -76,6 +76,18 @@ fn revisions_signatures_and_garbage() {
 
     // 5. Un PNG no es un PDF, diga lo que diga la extensión.
     assert!(!a.claims(b"\x89PNG\r\n\x1a\n...."));
+
+    // 6. Un zip con un PDF guardado sin comprimir lleva `%PDF-` cerca del principio, pero es
+    // un zip: lo abre el adaptador de zip y cada entrada vuelve al router.
+    let mut zipped = b"PK\x03\x04".to_vec();
+    zipped.extend([0u8; 26]);
+    zipped.extend(b"balance.pdf");
+    zipped.extend(minimal_pdf("x"));
+    assert!(!a.claims(&zipped));
+    // Basura que no es otro contenedor sigue siendo tolerada.
+    let mut junk_first = b"\r\n\r\n".to_vec();
+    junk_first.extend(minimal_pdf("x"));
+    assert!(a.claims(&junk_first));
 }
 
 #[test]

@@ -62,6 +62,15 @@ impl Front {
                 undecided_to_paragraphs(&mut f.blocks);
             }
         }
+        // Una sección que solo tenía lo que pasó a `meta` (una portada con su propia hoja)
+        // queda sin bloques y empieza donde empieza la siguiente: sale, y la siguiente toma
+        // su lugar (con el mismo `from`).
+        let starts: Vec<u32> = doc.sections.iter().map(|s| s.from).collect();
+        let mut k = 0;
+        doc.sections.retain(|_| {
+            k += 1;
+            starts.get(k) != Some(&starts[k - 1])
+        });
         undecided_to_paragraphs(&mut doc.blocks);
         for n in &mut doc.notes {
             undecided_to_paragraphs(&mut n.blocks);
@@ -122,6 +131,23 @@ mod tests {
         d.sections = vec![Section { from: 0, page: PageSize { width: 595.0, height: 842.0 }, margins: Margins { top: 72.0, right: 72.0, bottom: 72.0, left: 72.0 }, columns: 1, headers: vec![header], footers: vec![] }];
         let d = Front::new().finish(d, Declared::Toc(None));
         assert!(matches!(&d.sections[0].headers[0].blocks[0], Block::Paragraph(t) if t.text == "PGA VALORES S.A."));
+        assert_eq!(d.check(), Vec::<String>::new());
+    }
+
+    /// Un docx con la portada en su propia sección: título y subtítulo pasan a `meta` y la
+    /// sección de la portada queda vacía.
+    #[test]
+    fn a_cover_section_left_empty_by_the_title_goes_away() {
+        use ir::Role;
+        let section = |from, width| Section { from, page: PageSize { width, height: 842.0 }, margins: Margins::default(), columns: 1, headers: vec![], footers: vec![] };
+        let p = |t: &str| Block::Paragraph(TextBlock::plain(t, "", ParagraphFormat::default(), CharFormat::default(), Source::element(0)));
+        let mut d = Document::new(Hash::of(b"docx"), None);
+        d.blocks = vec![p("Memoria"), p("Ejercicio 2026"), p("Texto"), p("Más texto")];
+        d.sections = vec![section(0, 500.0), section(2, 595.0), section(3, 842.0)];
+        let declared = Declarations::from([(0, Role::Title), (1, Role::Subtitle)]);
+        let d = Front::new().finish(d, Declared::Roles(&declared));
+        let got: Vec<(u32, f32)> = d.sections.iter().map(|s| (s.from, s.page.width)).collect();
+        assert_eq!(got, [(0, 595.0), (1, 842.0)]);
         assert_eq!(d.check(), Vec::<String>::new());
     }
 }

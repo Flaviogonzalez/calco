@@ -131,6 +131,29 @@ fn adapt(name: &str, bytes: &[u8]) -> (Store, Document) {
     (s, doc)
 }
 
+/// Una llamada en el encabezado a una nota que no está, y una llamada adentro de una nota:
+/// ninguna llama a nada, así que el documento sigue cumpliendo el contrato (`adapt` lo verifica).
+#[test]
+fn note_calls_outside_the_body_do_not_dangle() {
+    let call = |id: &str| format!(r#"<w:r><w:rPr><w:rStyle w:val="Refdenotaalpie"/></w:rPr><w:footnoteReference w:id="{id}"/></w:r>"#);
+    let header = format!(r#"<w:hdr {W}>{}</w:hdr>"#, p(None, &(r("PGA VALORES S.A.") + &call("9"))));
+    let footnotes = FOOTNOTES.replace(" Reexpresada en moneda homogénea.</w:t></w:r>", &format!(" Reexpresada en moneda homogénea.</w:t></w:r>{}", call("1")));
+    let (doc, styles) = (document(), styles());
+    let bytes = docx(&[
+        ("[Content_Types].xml", b"<Types/>"),
+        ("word/document.xml", doc.as_bytes()),
+        ("word/styles.xml", styles.as_bytes()),
+        ("word/footnotes.xml", footnotes.as_bytes()),
+        ("word/header1.xml", header.as_bytes()),
+        ("word/_rels/document.xml.rels", RELS.as_bytes()),
+    ]);
+    let (_, d) = adapt("dangling-notes", &bytes);
+    let mut calls = Vec::new();
+    let mut d = d;
+    d.each_text_mut(&mut |t| calls.extend(t.runs.iter().filter_map(|r| r.note.clone())));
+    assert_eq!(calls, ["n1"], "solo queda la llamada del cuerpo");
+}
+
 fn at(row: &Row, col: u32) -> Option<&Cell> {
     row.cells.iter().find(|c| c.col == col)
 }

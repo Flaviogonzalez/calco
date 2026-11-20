@@ -162,7 +162,7 @@ impl Adapter for DocxAdapter {
             let ctx = Ctx { styles: &styles, lists: &lists, rels: &rels, media: &media, calls: &calls };
             let root = pkg.xml(DOCUMENT)?.ok_or("sin word/document.xml")?;
             let doc_body = root.child("body").ok_or("sin w:body")?;
-            let (mut blocks, breaks) = body::body(doc_body, &ctx);
+            let (blocks, breaks) = body::body(doc_body, &ctx);
 
             // El título y el subtítulo, solo del tramo inicial.
             let mut declared = Declarations::new();
@@ -220,9 +220,6 @@ impl Adapter for DocxAdapter {
                 doc.notes.push(Note { id: c.id, place: c.place, blocks, source: Source::element(0) });
             }
 
-            // Una llamada cuya nota no está en el paquete no llama a nada.
-            let ids: std::collections::HashSet<String> = doc.notes.iter().map(|n| n.id.clone()).collect();
-            ir::each_text_mut(&mut blocks, &mut |t| t.runs.iter_mut().for_each(|r| r.note = r.note.take().filter(|n| ids.contains(n))));
             // Propiedades.
             let core = pkg.xml("docProps/core.xml")?;
             let core = core.as_ref();
@@ -239,6 +236,10 @@ impl Adapter for DocxAdapter {
             }
             doc.styles = styles.to_contract();
             doc.blocks = blocks;
+            // Una llamada cuya nota no está en el paquete (o que está adentro de otra nota, que
+            // no se sigue) no llama a nada, esté en el cuerpo, en un encabezado o pie, o en una nota.
+            let ids: std::collections::HashSet<String> = doc.notes.iter().map(|n| n.id.clone()).collect();
+            doc.each_text_mut(&mut |t| t.runs.iter_mut().for_each(|r| r.note = r.note.take().filter(|n| ids.contains(n))));
             Ok((doc, declared))
         })();
         match built {

@@ -149,14 +149,19 @@ impl Store {
 
     /// Los casos en cuarentena de un blob, de cualquier etapa.
     pub fn quarantined(&self, h: &Hash) -> io::Result<Vec<Unresolved>> {
-        let mut out = Vec::new();
+        let (whole, per_surface) = (format!("{h}.json"), format!("{h}.s"));
+        let mut paths = Vec::new();
         for stage in fs::read_dir(self.root.join("quarantine"))? {
-            let path = stage?.path().join(format!("{h}.json"));
-            if path.exists() {
-                out.push(serde_json::from_slice(&fs::read(path)?)?);
+            for f in fs::read_dir(stage?.path())? {
+                let path = f?.path();
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+                if name == whole || (name.starts_with(&per_surface) && name.ends_with(".json")) {
+                    paths.push(path);
+                }
             }
         }
-        Ok(out)
+        paths.sort();
+        paths.iter().map(|p| Ok(serde_json::from_slice(&fs::read(p)?)?)).collect()
     }
 
     /// Bytes originales, sin importar cómo estén guardados.
@@ -183,9 +188,15 @@ impl Store {
         Ok(serde_json::from_slice(&fs::read(self.shard("lineage", h, ".json"))?)?)
     }
 
-    /// Registra un caso en cuarentena. El mismo caso dos veces queda como uno.
+    /// Registra un caso en cuarentena. El mismo caso dos veces queda como uno: un caso es la
+    /// etapa, el blob y, si es de una sola, la superficie (`<blob>.s<n>.json`). Así las hojas
+    /// rotas de un mismo PDF no se pisan entre sí.
     pub fn quarantine(&self, u: &Unresolved) -> io::Result<PathBuf> {
-        let path = self.root.join("quarantine").join(&u.stage).join(format!("{}.json", u.input));
+        let file = match u.surface {
+            Some(s) => format!("{}.s{s}.json", u.input),
+            None => format!("{}.json", u.input),
+        };
+        let path = self.root.join("quarantine").join(&u.stage).join(file);
         write_atomic(&path, &serde_json::to_vec_pretty(u)?)?;
         Ok(path)
     }
@@ -309,5 +320,19 @@ mod tests {
         let back: Unresolved = serde_json::from_slice(&fs::read(p).unwrap()).unwrap();
         assert_eq!(back.reason, Reason::Unrecognized);
         assert_eq!(s.quarantined(&h).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn broken_surfaces_of_one_blob_do_not_overwrite_each_other() {
+        let s = tmp_store("surfaces");
+        let pdf = Hash::of(b"pdf");
+        for surface in [3, 7] {
+            s.quarantine(&Unresolved::new("adapter-pdf", pdf, Reason::PageCorrupt, "").on_surface(surface)).unwrap();
+        }
+        // El mismo caso otra vez sigue siendo uno.
+        s.quarantine(&Unresolved::new("adapter-pdf", pdf, Reason::PageCorrupt, "").on_surface(7)).unwrap();
+        let got: Vec<Option<u32>> = s.quarantined(&pdf).unwrap().iter().map(|u| u.surface).collect();
+        assert_eq!(got, [Some(3), Some(7)]);
+        assert!(s.quarantined(&Hash::of(b"otro")).unwrap().is_empty());
     }
 }

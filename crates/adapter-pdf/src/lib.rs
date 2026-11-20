@@ -113,8 +113,10 @@ impl Adapter for PdfAdapter<'_> {
     }
 
     /// La especificación tolera basura antes del encabezado; los lectores buscan en el primer KB.
+    /// Pero lo que empieza con la firma de otro contenedor es ese contenedor: un zip con un PDF
+    /// guardado sin comprimir trae `%PDF-` a pocos bytes del principio, y es del de zip.
     fn claims(&self, bytes: &[u8]) -> bool {
-        header_at(bytes).is_some()
+        !OTHER_CONTAINERS.iter().any(|sig| bytes.starts_with(sig)) && header_at(bytes).is_some()
     }
 
     fn adapt(&self, input: &BlobStored, bytes: &[u8], ctx: &Ctx) -> Output<Adapted> {
@@ -236,6 +238,10 @@ fn describe(doc: &PdfDocument, bytes: &[u8], revs: &Revisions) -> String {
         if chain.is_empty() { String::new() } else { format!(", {}", chain.join(" → ")) }
     )
 }
+
+/// Firmas de contenedores que pueden llevar un PDF adentro sin comprimir: las de zip (entrada
+/// local, zip vacío y zip partido).
+const OTHER_CONTAINERS: [&[u8]; 3] = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"];
 
 fn header_at(bytes: &[u8]) -> Option<usize> {
     find(&bytes[..bytes.len().min(1024)], b"%PDF-")
