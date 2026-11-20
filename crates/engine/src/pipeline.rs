@@ -1,27 +1,22 @@
-//! Pipeline: ingesta → router → adaptadores → reconstructor → `front`. Emite `document.ready`
-//! por stdout, uno por documento, con un bloque `gap` por cada parte que quedó en cuarentena.
-//! Lo no resuelto va a la cuarentena.
+//! Pipeline: ingesta → router → adaptadores → normalización. Emite `back.ready` por stdout,
+//! uno por documento. Lo no resuelto va a la cuarentena.
 //!
-//! El host es el único que toca el store entero: los adaptadores y el reconstructor ven un
-//! `Ctx` (guardar y leer por hash) y entregan el frontend por valor. Acá se termina (la
-//! jerarquía y los estilos, con `front`, igual para todos los formatos), se guarda con su
-//! linaje y se emite.
+//! El host es el único que toca el store entero: los adaptadores ven un `Ctx` (guardar y leer
+//! por hash) y entregan el backend crudo ya guardado; acá se normaliza con `normalize`, igual
+//! para todos los formatos.
 //!
 //! Acá se arma el registro, y es lo único que sabe qué tecnologías hay. Cada adaptador es una
-//! feature del crate (`pdf`, `docx`, `pandoc`, `zip`; todas por defecto), así que un binario
-//! sin pdfium ni Tesseract es `--no-default-features --features docx`. El orden es la
-//! prioridad: docx y pandoc antes que zip, porque un docx, un EPUB y un ODT también son zips.
-//! El paralelismo lo presta el `Ctx`: el adaptador de PDF extrae las páginas en serie (pdfium serializa todas sus
-//! llamadas detrás de un mutex global) y les corre las pasadas en el pool, con un OCR por
-//! hilo; Tesseract es un proceso aparte y ahí está casi todo el tiempo. Layout reparte las
-//! superficies de cada documento de la misma forma.
+//! feature del crate (`pdf`, `zip`; las dos por defecto). El paralelismo lo presta el `Ctx`:
+//! el adaptador de PDF extrae las páginas en serie (pdfium serializa todas sus llamadas
+//! detrás de un mutex global) y les corre las pasadas en el pool, con un OCR por hilo;
+//! Tesseract es un proceso aparte y ahí está casi todo el tiempo. La normalización reparte
+//! las superficies de cada documento de la misma forma.
 
 use crate::ingest::{self, Emitter, Format};
-use broker::{Ctx, Reconstructor};
-use front::{Declared, Front};
-use ir::{Back, Document, DocumentReady, Hash, Lineage, Surface, Unresolved};
-use layout::Reconstruct;
+use broker::Ctx;
+use ir::{Back, BackReady, Hash, NormalRef, NormalSurface, Normalized, Reason, Surface, Unresolved};
 use router::{Routed, Router};
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::time::Instant;
 use store::Store;
@@ -30,22 +25,47 @@ use store::Store;
 struct Summary {
     documents: usize,
     surfaces: usize,
-    gaps: usize,
+    missing: usize,
+    lines: usize,
+    words: usize,
     passes: BTreeMap<String, usize>,
     quarantined: BTreeMap<String, usize>,
-    /// Documentos que no cumplen las reglas del contrato que el esquema no expresa.
-    invalid: usize,
 }
 
-/// Lo que hace el engine con cada cosa que sale del router.
+/// Un documento normalizado con sus superficies adentro: lo que sale con `--format json|yaml`.
+#[derive(Serialize)]
+pub struct Full {
+    pub origin: Hash,
+    pub back: Hash,
+    pub surfaces: Vec<FullSurface>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FullSurface {
+    Drawn(NormalSurface),
+    Missing { reason: Reason },
+}
+
+/// El documento `n` con cada superficie leída del store.
+pub fn full(store: &Store, n: &Normalized) -> std::io::Result<Full> {
+    let mut surfaces = Vec::new();
+    for s in &n.surfaces {
+        surfaces.push(match s {
+            NormalRef::Drawn { normal } => FullSurface::Drawn(store.get_json(normal)?),
+            NormalRef::Missing { reason } => FullSurface::Missing { reason: reason.clone() },
+        });
+    }
+    Ok(Full { origin: n.origin, back: n.back, surfaces })
+}
+
 struct Sink<'a> {
     store: &'a Store,
     out: Emitter,
     piped: bool,
     sum: Summary,
     started: Instant,
-    /// Los documentos que salieron, en orden.
-    ready: Vec<DocumentReady>,
+    ready: Vec<BackReady>,
 }
 
 impl Sink<'_> {
@@ -54,70 +74,41 @@ impl Sink<'_> {
         self.store.quarantine(u).map(|_| ())
     }
 
-    /// Termina un frontend, lo guarda con su linaje (`by` es quien lo produjo, `from` de qué
-    /// salió: el blob original o el backend) y lo emite.
-    fn emit(&mut self, front: &Front, doc: Document, declared: Declared, by: &str, from: Hash) -> std::io::Result<()> {
-        let doc = front.finish(doc, declared);
-        let tables = doc.blocks.iter().filter(|b| matches!(b, ir::Block::Table(_))).count();
-        let gaps = doc.blocks.iter().filter(|b| matches!(b, ir::Block::Gap { .. })).count() as u32;
-        let document = self.store.put_json(&doc, |h| Lineage {
-            entity: h,
-            generated_by: format!("{by} | {}", front.name()),
-            derived_from: vec![from],
-            provenance: Some(format!("{} bloques, {tables} tablas, {} notas, {} secciones", doc.blocks.len(), doc.notes.len(), doc.sections.len())),
-        })?;
-        let d = DocumentReady { origin: doc.origin, document, front_version: doc.front_version, gaps };
-        self.ready.push(d.clone());
-        self.sum.documents += 1;
-        self.sum.gaps += d.gaps as usize;
-        if self.sum.documents.is_multiple_of(50) {
-            eprintln!("  … {} documentos, {} superficies, {:.0?}", self.sum.documents, self.sum.surfaces, self.started.elapsed());
-        }
-        // Lo que el esquema no puede validar (tramos que cubren su texto, columnas de las
-        // celdas, estilos y notas que existen) se verifica en cada documento.
-        let errs = doc.check();
-        if let Some(first) = errs.first() {
-            self.sum.invalid += 1;
-            eprintln!("  ! {} no cumple el contrato: {first} (y {} más)", d.origin, errs.len() - 1);
-        }
-        if !self.piped {
-            return Ok(());
-        }
-        self.piped = match self.out.format {
-            Format::Ready => self.out.emit(&d)?,
-            Format::Json | Format::Yaml => self.out.emit_document(&doc)?,
-        };
-        Ok(())
-    }
-
-    /// Lo que corrió sobre cada superficie, para el resumen.
-    fn count(&mut self, back: &ir::Hash) -> std::io::Result<()> {
-        let back: Back = self.store.get_json(back)?;
-        self.sum.surfaces += back.surfaces.len();
-        for s in &back.surfaces {
-            if let Surface::Drawn { passes, .. } = s {
-                for p in passes {
-                    *self.sum.passes.entry(p.pass.clone()).or_default() += 1;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn take(&mut self, routed: Routed, reconstruct: &Reconstruct, front: &Front, ctx: &Ctx) -> std::io::Result<()> {
+    fn take(&mut self, routed: Routed, ctx: &Ctx) -> std::io::Result<()> {
         match routed {
-            Routed::Back { back, toc } => {
-                self.count(&back)?;
-                for r in reconstruct.raise(back, ctx) {
-                    match r {
-                        Ok(doc) => self.emit(front, doc, Declared::Toc(toc.as_ref()), reconstruct.name(), back)?,
-                        Err(u) => self.quarantine(&u)?,
+            Routed::Back { back } => {
+                let b: Back = self.store.get_json(&back)?;
+                for s in &b.surfaces {
+                    if let Surface::Drawn { passes, .. } = s {
+                        for p in passes {
+                            *self.sum.passes.entry(p.pass.clone()).or_default() += 1;
+                        }
                     }
                 }
-            }
-            Routed::Front { document, declared, by } => {
-                let origin = document.origin;
-                self.emit(front, *document, Declared::Roles(&declared), &by, origin)?;
+                let (normalized, doc) = normalize::document(back, ctx)?;
+                let missing = doc.surfaces.iter().filter(|s| matches!(s, NormalRef::Missing { .. })).count() as u32;
+                let d = BackReady { origin: doc.origin, back, normalized, surfaces: doc.surfaces.len() as u32, missing };
+                // Se lee entero igual: el resumen cuenta líneas y palabras.
+                let full = full(self.store, &doc)?;
+                for s in &full.surfaces {
+                    if let FullSurface::Drawn(n) = s {
+                        self.sum.lines += n.lines.len();
+                        self.sum.words += n.lines.iter().map(|l| l.words.len()).sum::<usize>();
+                    }
+                }
+                self.sum.documents += 1;
+                self.sum.surfaces += d.surfaces as usize;
+                self.sum.missing += missing as usize;
+                if self.sum.documents.is_multiple_of(50) {
+                    eprintln!("  … {} documentos, {} superficies, {:.0?}", self.sum.documents, self.sum.surfaces, self.started.elapsed());
+                }
+                if self.piped {
+                    self.piped = match self.out.format {
+                        Format::Ready => self.out.emit(&d)?,
+                        Format::Json | Format::Yaml => self.out.emit_document(&full)?,
+                    };
+                }
+                self.ready.push(d);
             }
             Routed::Unresolved(u) => self.quarantine(&u)?,
         }
@@ -127,7 +118,7 @@ impl Sink<'_> {
 
 /// Procesa las rutas y devuelve los documentos que salieron. Con `emit`, además los escribe
 /// por stdout en el formato dado.
-pub fn run(store: &Store, paths: &[String], jobs: usize, format: Format, emit: bool, profile: &str) -> Result<Vec<DocumentReady>, Box<dyn std::error::Error>> {
+pub fn run(store: &Store, paths: &[String], jobs: usize, format: Format, emit: bool) -> Result<Vec<BackReady>, Box<dyn std::error::Error>> {
     let started = Instant::now();
     let router = Router::new();
 
@@ -147,19 +138,11 @@ pub fn run(store: &Store, paths: &[String], jobs: usize, format: Format, emit: b
         };
         router.adapter(adapter_pdf::PdfAdapter::new(&lib, ocr))
     };
-    #[cfg(feature = "docx")]
-    let router = router.adapter(adapter_docx::DocxAdapter::new());
-    // Antes que zip: con el binario, un EPUB o un ODT son de Pandoc.
-    #[cfg(feature = "pandoc")]
-    let router = router.adapter(adapter_pandoc::PandocAdapter::new());
     #[cfg(feature = "zip")]
     let router = router.adapter(adapter_zip::ZipAdapter::new());
     eprintln!("adaptadores: {}", router.names().join(", "));
 
-    let reconstruct = Reconstruct::new(layout::Profile::named(profile).ok_or_else(|| format!("perfil desconocido: {profile}"))?);
-    let front = Front::new();
     let ctx = Ctx::new(jobs, store);
-
     let mut blobs = Vec::new();
     for f in ingest::files(paths)? {
         blobs.push(ingest::ingest_file(store, &f)?);
@@ -169,7 +152,7 @@ pub fn run(store: &Store, paths: &[String], jobs: usize, format: Format, emit: b
     let mut failure = None;
     let stats = router.run(blobs, &ctx, store, |routed| {
         if failure.is_none() {
-            failure = sink.take(routed, &reconstruct, &front, &ctx).err();
+            failure = sink.take(routed, &ctx).err();
         }
     });
     if let Some(e) = failure {
@@ -178,13 +161,15 @@ pub fn run(store: &Store, paths: &[String], jobs: usize, format: Format, emit: b
 
     let sum = &sink.sum;
     eprintln!(
-        "{} blobs ({} anidados, {} repetidos) → {} document.ready ({} superficies, {} huecos) en {:.0?}",
+        "{} blobs ({} anidados, {} repetidos) → {} back.ready ({} superficies, {} sin dibujar, {} líneas, {} palabras) en {:.0?}",
         stats.blobs,
         stats.nested,
         stats.repeated,
         sum.documents,
         sum.surfaces,
-        sum.gaps,
+        sum.missing,
+        sum.lines,
+        sum.words,
         started.elapsed()
     );
     for (k, n) in &sum.passes {
@@ -193,16 +178,13 @@ pub fn run(store: &Store, paths: &[String], jobs: usize, format: Format, emit: b
     for (k, n) in &sum.quarantined {
         eprintln!("  cuarentena {k}: {n}");
     }
-    if sum.invalid > 0 {
-        eprintln!("  {} documentos no cumplen el contrato", sum.invalid);
-    }
     Ok(sink.ready)
 }
 
-fn reason_name(r: &ir::Reason) -> String {
+fn reason_name(r: &Reason) -> String {
     match r {
-        ir::Reason::Other(s) => s.clone(),
-        ir::Reason::UnsupportedFormat(f) => format!("unsupported_format:{f}"),
+        Reason::Other(s) => s.clone(),
+        Reason::UnsupportedFormat(f) => format!("unsupported_format:{f}"),
         r => serde_json::to_value(r).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| format!("{r:?}")),
     }
 }

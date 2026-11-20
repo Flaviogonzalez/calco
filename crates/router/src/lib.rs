@@ -1,22 +1,20 @@
 //! Router: el núcleo que no conoce ninguna tecnología. Para cada blob busca el primer
 //! adaptador que lo reclama (por sus bytes, nunca por la extensión), le pasa el blob y
-//! reparte lo que devuelve: lo anidado vuelve a la cola, y el frontend, el backend y lo no
-//! resuelto salen hacia quien llamó.
+//! reparte lo que devuelve: lo anidado vuelve a la cola, y el backend y lo no resuelto salen
+//! hacia quien llamó.
 //!
 //! El orden del registro es la prioridad: un adaptador más específico (un docx, que también es
 //! un zip) va antes que uno más general.
 
 use broker::{Adapted, Adapter, Ctx};
-use ir::{BlobStored, Declarations, Document, Hash, Reason, Unresolved};
+use ir::{BlobStored, Hash, Reason, Unresolved};
 use std::collections::{HashSet, VecDeque};
 use store::Store;
 
 /// Lo que sale del router, aparte de lo que vuelve a la cola.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Routed {
-    /// Un frontend sin terminar, con el nombre del adaptador que lo entregó (para el linaje).
-    Front { document: Box<Document>, declared: Declarations, by: String },
-    Back { back: Hash, toc: Option<ir::Toc> },
+    Back { back: Hash },
     Unresolved(Unresolved),
 }
 
@@ -63,15 +61,14 @@ impl<'a> Router<'a> {
                 continue;
             }
             stats.blobs += 1;
-            let (by, out) = self.route(&blob, ctx, store);
+            let (_, out) = self.route(&blob, ctx, store);
             for r in out {
                 match r {
                     Ok(Adapted::Nested(b)) => {
                         stats.nested += 1;
                         queue.push_back(b);
                     }
-                    Ok(Adapted::Front { document, declared }) => sink(Routed::Front { document, declared, by: by.clone() }),
-                    Ok(Adapted::Back { back, toc }) => sink(Routed::Back { back, toc }),
+                    Ok(Adapted::Back { back }) => sink(Routed::Back { back }),
                     Err(u) => sink(Routed::Unresolved(u)),
                 }
             }
@@ -124,7 +121,7 @@ mod tests {
                 let h = ctx.put(inner, |h| Lineage { entity: h, generated_by: self.name.into(), derived_from: vec![blob.blob], provenance: None }).unwrap();
                 return vec![Ok(Adapted::Nested(stored(h, inner, Some(blob.blob))))];
             }
-            vec![Ok(Adapted::Back { back: blob.blob, toc: None }), Err(Unresolved::new(self.name, blob.blob, Reason::PageCorrupt, "").on_surface(1))]
+            vec![Ok(Adapted::Back { back: blob.blob }), Err(Unresolved::new(self.name, blob.blob, Reason::PageCorrupt, "").on_surface(1))]
         }
     }
 

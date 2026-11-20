@@ -1,9 +1,9 @@
 //! El adaptador de PDF contra pdfium real. Necesita `vendor/pdfium` (o `$PDFIUM_LIB_DIR`).
 
-use adapter_pdf::fixtures::{COLLIDING_TO_UNICODE, append_page_update, append_update, minimal_pdf, pdf_with_outlines, pdf_with_to_unicode};
+use adapter_pdf::fixtures::{COLLIDING_TO_UNICODE, append_page_update, append_update, minimal_pdf, pdf_with_to_unicode};
 use adapter_pdf::{CollidedFonts, PdfAdapter, PdfiumLib, font_maps, load_pdfium, measure};
 use broker::{Adapted, Adapter, Ctx};
-use ir::{Back, BlobStored, Hash, OpaqueMeta, Reason, Region, Surface, SurfaceGeometry, Toc, Unresolved};
+use ir::{Back, BlobStored, Hash, OpaqueMeta, Reason, Surface, SurfaceGeometry, Unresolved};
 use std::path::Path;
 use std::sync::OnceLock;
 use store::{Lineage, Store};
@@ -35,9 +35,9 @@ fn adapt(a: &PdfAdapter, s: &Store, input: &BlobStored) -> (Vec<Adapted>, Vec<Un
     (ok.into_iter().map(Result::unwrap).collect(), err.into_iter().map(|e| e.unwrap_err()).collect())
 }
 
-fn back(s: &Store, a: &Adapted) -> (Back, Option<Toc>) {
-    let Adapted::Back { back, toc } = a else { panic!("esperaba un backend: {a:?}") };
-    (s.get_json(back).unwrap(), toc.clone())
+fn back(s: &Store, a: &Adapted) -> Back {
+    let Adapted::Back { back } = a else { panic!("esperaba un backend: {a:?}") };
+    s.get_json(back).unwrap()
 }
 
 #[test]
@@ -60,14 +60,14 @@ fn revisions_signatures_and_garbage() {
     // 2. El original reinyectado ya no tiene revisiones: su backend, una superficie.
     let (out, _) = adapt(&a, &s, derived);
     let [b] = &out[..] else { panic!("{out:?}") };
-    let (bk, toc) = back(&s, b);
-    assert_eq!((bk.origin, bk.surfaces.len(), toc), (derived.blob, 1, None));
+    let bk = back(&s, b);
+    assert_eq!((bk.origin, bk.surfaces.len()), (derived.blob, 1));
 
     // 3. Una actualización que agrega una página: siguen el original y el completo.
     let grown = ingest(&s, &append_page_update(minimal_pdf("")));
     let (out, _) = adapt(&a, &s, &grown);
     let [Adapted::Nested(_), b] = &out[..] else { panic!("{out:?}") };
-    assert_eq!(back(&s, b).0.surfaces.len(), 2);
+    assert_eq!(back(&s, b).surfaces.len(), 2);
 
     // 4. Basura con encabezado de PDF: pdfium no la puede abrir.
     let junk = ingest(&s, b"%PDF-1.4\nesto no es un pdf");
@@ -112,23 +112,6 @@ fn one_surface_per_page_with_geometry_and_lineage() {
     assert!(l.provenance.as_deref().unwrap().starts_with("PDF 1.7, 1 páginas, 0 revisiones, 0 firmas"), "{:?}", l.provenance);
 }
 
-#[test]
-fn outlines_become_the_declared_toc() {
-    let lib = lib();
-    let s = store("outlines");
-    let (out, _) = adapt(&PdfAdapter::new(lib, None), &s, &ingest(&s, &pdf_with_outlines()));
-    let (bk, toc) = back(&s, &out[0]);
-    assert_eq!(bk.surfaces.len(), 2);
-    let got: Vec<(String, u8, Option<Region>)> = toc.unwrap().entries.into_iter().map(|e| (e.title, e.level, e.target)).collect();
-    assert_eq!(
-        got,
-        [
-            ("Estados contables".into(), 1, Some(Region::Surface { surface: 0, bbox: None })),
-            ("Nota 1".into(), 2, Some(Region::Surface { surface: 1, bbox: None })),
-        ]
-    );
-}
-
 const POLLEDO: &str = "../../../cnv-etl/pdfs/30538748478/2026-06-30_a238f75b-8ae4-4c48-6cda-83adb6d1d515.pdf";
 
 /// La página del spike, si el corpus de cnv-etl está al lado de este repo.
@@ -142,7 +125,7 @@ fn polledo_balance_page_matches_spike() {
     let s = store("polledo");
     let (out, err) = adapt(&PdfAdapter::new(lib, None), &s, &ingest(&s, &bytes));
     assert!(err.is_empty(), "{err:?}");
-    let (bk, _) = back(&s, out.last().unwrap());
+    let bk = back(&s, out.last().unwrap());
     assert_eq!(bk.surfaces.len(), 17);
     let Surface::Drawn { geometry, passes } = &bk.surfaces[3] else { panic!() };
     assert!(passes.is_empty());
@@ -194,7 +177,7 @@ fn tesseract_reads_a_scanned_page() {
     let run = || {
         let (out, err) = adapt(&a, &s, &input);
         assert!(err.is_empty(), "{err:?}");
-        back(&s, out.last().unwrap()).0
+        back(&s, out.last().unwrap())
     };
     let bk = run();
     let Surface::Drawn { geometry, passes } = &bk.surfaces[0] else { panic!("{bk:?}") };
@@ -219,7 +202,7 @@ fn colliding_to_unicode_is_measured() {
     let s = store("collided");
     let (out, err) = adapt(&PdfAdapter::new(lib, None), &s, &ingest(&s, &pdf));
     assert!(err.is_empty(), "{err:?}");
-    let (bk, _) = back(&s, out.last().unwrap());
+    let bk = back(&s, out.last().unwrap());
     let Surface::Drawn { geometry, .. } = &bk.surfaces[0] else { panic!() };
     let g: SurfaceGeometry = s.get_json(geometry).unwrap();
     let text: String = g.glyphs.iter().map(|x| x.text.as_str()).collect();
@@ -237,7 +220,7 @@ fn uri_links_reach_the_geometry() {
     let s = store("links");
     let (out, err) = adapt(&PdfAdapter::new(lib, None), &s, &ingest(&s, &pdf));
     assert!(err.is_empty(), "{err:?}");
-    let (bk, _) = back(&s, out.last().unwrap());
+    let bk = back(&s, out.last().unwrap());
     let Surface::Drawn { geometry, .. } = &bk.surfaces[0] else { panic!() };
     let g: SurfaceGeometry = s.get_json(geometry).unwrap();
     assert_eq!(g.links.len(), 1);

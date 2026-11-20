@@ -137,7 +137,7 @@ fn gap_threshold(row: &[&Glyph]) -> f32 {
 /// Lo que dice el nombre de la fuente manda: el peso que informa el PDF no es confiable
 /// (pdfium da 740 para Times-Roman, 615 para Arial-BoldMT y miles para las fuentes CID). El
 /// peso solo decide cuando el nombre no dice nada (`CIDFont+F3`, `F1`) y es un peso posible.
-fn bold(g: &Glyph) -> bool {
+pub(crate) fn bold(g: &Glyph) -> bool {
     let name = g.font.to_lowercase();
     if ["bold", "black", "heavy", "semibold", "demi"].iter().any(|k| name.contains(k)) {
         return true;
@@ -159,7 +159,7 @@ fn size(g: &Glyph) -> f32 {
 /// Cómo se cortan las palabras dentro de una línea.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Cut {
-    /// Espacios reales y huecos: lo que usa Layout.
+    /// Espacios reales y huecos: lo que usa la normalización.
     Geometry,
     /// Solo espacios reales: la referencia contra la que se mide el corte por huecos.
     SpacesOnly,
@@ -241,30 +241,6 @@ pub fn lines_with(glyphs: &[Glyph], cut: Cut) -> Vec<Line> {
             };
             prev = Some(g);
             split_next = false;
-        }
-        // Un símbolo de moneda pegado al número que le sigue forma una sola palabra: "$ 1.234"
-        // se alinea en columnas como un importe.
-        let mut k = 0;
-        while k + 1 < words.len() {
-            let gap = words[k + 1].bbox.x0 - words[k].bbox.x1;
-            if ir::token::is_currency(&words[k].text) && gap < 1.5 * words[k].size && ir::token::number_like(&words[k + 1].text) {
-                let next = words.remove(k + 1);
-                let w = &mut words[k];
-                w.text = format!("{} {}", w.text, next.text);
-                // El espacio que se agrega va con el tramo del número.
-                let mut segs = next.segs;
-                if let Some(first) = segs.first_mut() {
-                    first.0 += 1;
-                }
-                w.segs.extend(segs);
-                w.bbox = w.bbox.union(next.bbox);
-                w.bold &= next.bold;
-                w.confidence = match (w.confidence, next.confidence) {
-                    (Some(a), Some(b)) => Some(a.min(b)),
-                    (a, b) => a.or(b),
-                };
-            }
-            k += 1;
         }
         if !words.is_empty() {
             let baseline = words.iter().map(|w| w.bbox.y1).fold(f32::MIN, f32::max);

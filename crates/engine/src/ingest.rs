@@ -31,9 +31,9 @@ pub fn files(paths: &[String]) -> std::io::Result<Vec<PathBuf>> {
 pub enum Format {
     /// Un mensaje JSON por línea (`blob.stored`, `document.ready`): referencias al store.
     Ready,
-    /// El `Document` entero, uno por línea.
+    /// El documento normalizado entero (con sus superficies), uno por línea.
     Json,
-    /// El `Document` entero, uno por documento YAML (`---`).
+    /// El documento normalizado entero (con sus superficies), uno por documento YAML (`---`).
     Yaml,
 }
 
@@ -68,7 +68,7 @@ impl Emitter {
     }
 
     /// Un documento, en el formato elegido (`Ready` lo trata como `Json`).
-    pub fn emit_document(&mut self, doc: &ir::Document) -> std::io::Result<bool> {
+    pub fn emit_document<T: serde::Serialize>(&mut self, doc: &T) -> std::io::Result<bool> {
         let text = match self.format {
             Format::Ready | Format::Json => serde_json::to_string(doc)?,
             Format::Yaml => format!("---\n{}", serde_yaml_ng::to_string(doc).map_err(std::io::Error::other)?.trim_end()),

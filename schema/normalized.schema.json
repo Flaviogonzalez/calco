@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Normalized",
+  "type": "object",
+  "properties": {
+    "back": {
+      "description": "El `Back` crudo que se normalizó.",
+      "$ref": "#/$defs/Hash"
+    },
+    "normal_version": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "origin": {
+      "description": "El blob del que salió.",
+      "$ref": "#/$defs/Hash"
+    },
+    "surfaces": {
+      "description": "En el orden del documento, una por superficie del `Back`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/NormalRef"
+      }
+    }
+  },
+  "required": [
+    "normal_version",
+    "origin",
+    "back",
+    "surfaces"
+  ],
+  "$defs": {
+    "Hash": {
+      "description": "Multihash SHA2-256 en hexadecimal: `1220` + 64 dígitos.",
+      "type": "string",
+      "pattern": "^1220[0-9a-f]{64}$"
+    },
+    "NormalRef": {
+      "oneOf": [
+        {
+          "description": "`normal` es un `NormalSurface` en el store.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "drawn"
+            },
+            "normal": {
+              "$ref": "#/$defs/Hash"
+            }
+          },
+          "required": [
+            "kind",
+            "normal"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "missing"
+            },
+            "reason": {
+              "$ref": "#/$defs/Reason"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Reason": {
+      "description": "Motivos tipados de cuarentena.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "broken_xref",
+            "encrypted_without_key",
+            "page_corrupt",
+            "no_text_layer",
+            "unrecoverable_unicode",
+            "pattern_without_pass",
+            "pass_did_not_converge"
+          ]
+        },
+        {
+          "description": "Ningún adaptador reconoce el formato.",
+          "type": "string",
+          "const": "unrecognized"
+        },
+        {
+          "description": "Formato reconocido que el engine no procesa (por ejemplo `docx` subido como PDF).",
+          "type": "object",
+          "properties": {
+            "unsupported_format": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "unsupported_format"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "other": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "other"
+          ]
+        }
+      ]
+    }
+  }
+}

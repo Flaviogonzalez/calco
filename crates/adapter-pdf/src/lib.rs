@@ -1,5 +1,4 @@
-//! Adaptador de PDF: pdfium lleva un PDF a su backend, la geometría de cada página, más la
-//! jerarquía que declaren sus marcadores.
+//! Adaptador de PDF: pdfium lleva un PDF a su backend, la geometría de cada página.
 //!
 //! Adentro corre lo que antes eran etapas: corta las revisiones incrementales (el documento
 //! original vuelve al router como blob derivado; el completo solo sigue si sus revisiones
@@ -19,7 +18,6 @@ mod ocr;
 pub mod passes;
 mod render;
 mod revisions;
-mod toc;
 mod toolchain;
 
 pub use extract::{extract, extract_with_images};
@@ -30,7 +28,6 @@ pub use ocr::PdfOcr;
 pub use passes::tesseract::TesseractConfig;
 pub use render::{PageRenderer, Rgb};
 pub use revisions::{Revisions, revisions};
-pub use toc::toc;
 
 use broker::{Adapted, Adapter, Ctx, Output};
 use ir::{Back, BlobStored, Hash, Lineage, Reason, Surface, Unresolved};
@@ -163,7 +160,6 @@ impl Adapter for PdfAdapter<'_> {
         let links = lo.as_ref().map(uri_links).unwrap_or_default();
         drop(lo);
         let (mut surfaces, jobs) = self.extract(origin, &doc, &collided, &links, ctx, &mut out);
-        let toc = toc(&doc);
         drop(doc);
 
         // Las pasadas, una página por tarea; cada hilo con su propio registro (y su OCR).
@@ -189,7 +185,7 @@ impl Adapter for PdfAdapter<'_> {
         let back = Back { ir_version: ir::IR_VERSION, origin, surfaces, info };
         let stored = ctx.put_json(&back, |h| Lineage { entity: h, generated_by: self.name.clone(), derived_from, provenance: Some(about) });
         out.push(match stored {
-            Ok(back) => Ok(Adapted::Back { back, toc: (!toc.entries.is_empty()).then_some(toc) }),
+            Ok(back) => Ok(Adapted::Back { back }),
             Err(e) => Err(self.unresolved(origin, Reason::Other("store".into()), e.to_string())),
         });
         out

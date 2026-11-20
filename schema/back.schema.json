@@ -107,9 +107,7 @@
             "no_text_layer",
             "unrecoverable_unicode",
             "pattern_without_pass",
-            "pass_did_not_converge",
-            "ambiguous_reading_order",
-            "unresolved_table_grid"
+            "pass_did_not_converge"
           ]
         },
         {

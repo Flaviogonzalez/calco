@@ -1,9 +1,8 @@
-//! Lo que circula entre el host, los adaptadores y los reconstructores. Los blobs viajan por
-//! hash (el contenido vive en el store) y el frontend, por valor: lo termina el host. Ningún
-//! mensaje es de una página: la página es una unidad de trabajo adentro de un adaptador, no
-//! del contrato.
+//! Lo que circula entre el host y los adaptadores. Los blobs viajan por hash (el contenido
+//! vive en el store). Ningún mensaje es de una página: la página es una unidad de trabajo
+//! adentro de un adaptador, no del contrato.
 
-use crate::{Document, Hash, Toc};
+use crate::Hash;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -24,16 +23,18 @@ pub struct BlobStored {
     pub parent: Option<Hash>,
 }
 
-/// `document.ready`: 1 documento. El `Document` (el frontend) está en el store.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DocumentReady {
+/// `back.ready`: 1 documento normalizado. El `Normalized` está en el store.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BackReady {
     /// El blob del que salió.
     pub origin: Hash,
-    pub document: Hash,
-    /// `[mayor, menor]`.
-    pub front_version: [u32; 2],
-    /// Bloques `gap`: lo que quedó en cuarentena adentro del documento.
-    pub gaps: u32,
+    /// El `Back` crudo (la geometría tal como la dio el adaptador).
+    pub back: Hash,
+    /// El `Normalized`: palabras y líneas por superficie.
+    pub normalized: Hash,
+    pub surfaces: u32,
+    /// Superficies que no se pudieron dibujar.
+    pub missing: u32,
 }
 
 /// Motivos tipados de cuarentena.
@@ -51,8 +52,6 @@ pub enum Reason {
     UnrecoverableUnicode,
     PatternWithoutPass,
     PassDidNotConverge,
-    AmbiguousReadingOrder,
-    UnresolvedTableGrid,
     Other(String),
 }
 
@@ -91,22 +90,6 @@ pub struct Lineage {
     pub provenance: Option<String>,
 }
 
-/// El papel de un encabezado en el documento.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    Title,
-    Subtitle,
-    /// De 1 a `MAX_LEVEL`.
-    Heading(u8),
-    /// No es parte de la estructura (un encabezado de página, una firma): queda como párrafo.
-    Body,
-}
-
-/// Los papeles que declara un adaptador, por índice de bloque (un párrafo con estilo `Title`
-/// de un docx). Un `heading` con nivel ya cuenta como declarado y no hace falta repetirlo.
-pub type Declarations = BTreeMap<usize, Role>;
-
 /// Lo que entrega un adaptador por un blob.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -114,10 +97,6 @@ pub enum Adapted {
     /// Un blob que estaba adentro (la entrada de un zip, la revisión original de un PDF), que
     /// el adaptador ya guardó: vuelve a entrar por el router.
     Nested(BlobStored),
-    /// El frontend, si la tecnología ya resuelve la estructura (un docx), con los papeles que
-    /// declara. Lo termina el host: la jerarquía y, si no declara estilos, la hoja inferida.
-    Front { document: Box<Document>, declared: Declarations },
-    /// Solo el backend (un `Back` que el adaptador guardó, con su linaje), con la jerarquía
-    /// que el documento declare: lo levanta un reconstructor.
-    Back { back: Hash, toc: Option<Toc> },
+    /// El backend: un `Back` que el adaptador guardó, con su linaje. Lo normaliza el host.
+    Back { back: Hash },
 }

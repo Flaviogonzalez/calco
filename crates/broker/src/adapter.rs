@@ -1,15 +1,14 @@
-//! Los dos primitivos del engine: un [`Adapter`] lleva un formato a los contratos (frontend,
-//! backend o ambos) y un [`Reconstructor`] levanta un frontend desde un backend. El núcleo
-//! no conoce ninguna tecnología: solo habla con estos traits.
+//! El primitivo del engine: un [`Adapter`] lleva un formato al backend (la geometría de sus
+//! superficies) o devuelve los blobs que tiene adentro. El núcleo no conoce ninguna
+//! tecnología: solo habla con este trait.
 //!
 //! Lo único que ven del host es el [`Ctx`]: hilos y un store direccionado por contenido
 //! ([`Blobs`]: guardar con linaje, leer por hash). Ni la cuarentena, ni el índice de
 //! derivados, ni la carpeta del store: esa frontera chica es la que permite, algún día,
-//! correr un adaptador en otro proceso o en wasm con los mismos mensajes. El frontend sale por
-//! valor y lo termina y lo guarda el host.
+//! correr un adaptador en otro proceso o en wasm con los mismos mensajes.
 
 use crate::Output;
-use ir::{BlobStored, Document, Hash, Lineage};
+use ir::{BlobStored, Hash, Lineage};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::io;
@@ -25,14 +24,6 @@ pub trait Adapter {
     fn claims(&self, bytes: &[u8]) -> bool;
 
     fn adapt(&self, blob: &BlobStored, bytes: &[u8], ctx: &Ctx) -> Output<Adapted>;
-}
-
-pub trait Reconstructor {
-    fn name(&self) -> &str;
-
-    /// `back` es un `Back` guardado. El documento sale sin terminar: la jerarquía (con la
-    /// que declaró el adaptador) y los estilos los pone el host.
-    fn raise(&self, back: Hash, ctx: &Ctx) -> Output<Document>;
 }
 
 /// El store, visto desde un adaptador: guardar y leer por contenido, nada más.
@@ -54,7 +45,7 @@ impl Blobs for store::Store {
     }
 }
 
-/// Lo que el engine le presta a un adaptador o un reconstructor: hilos y blobs.
+/// Lo que el engine le presta a un adaptador: hilos y blobs.
 #[derive(Clone, Copy)]
 pub struct Ctx<'a> {
     jobs: usize,

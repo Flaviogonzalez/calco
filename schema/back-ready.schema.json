@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BackReady",
+  "description": "`back.ready`: 1 documento normalizado. El `Normalized` está en el store.",
+  "type": "object",
+  "properties": {
+    "back": {
+      "description": "El `Back` crudo (la geometría tal como la dio el adaptador).",
+      "$ref": "#/$defs/Hash"
+    },
+    "missing": {
+      "description": "Superficies que no se pudieron dibujar.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "normalized": {
+      "description": "El `Normalized`: palabras y líneas por superficie.",
+      "$ref": "#/$defs/Hash"
+    },
+    "origin": {
+      "description": "El blob del que salió.",
+      "$ref": "#/$defs/Hash"
+    },
+    "surfaces": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "origin",
+    "back",
+    "normalized",
+    "surfaces",
+    "missing"
+  ],
+  "$defs": {
+    "Hash": {
+      "description": "Multihash SHA2-256 en hexadecimal: `1220` + 64 dígitos.",
+      "type": "string",
+      "pattern": "^1220[0-9a-f]{64}$"
+    }
+  }
+}

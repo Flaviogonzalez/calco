@@ -16,12 +16,7 @@ broker = { path = "crates/broker" }
 router = { path = "crates/router" }
 adapter-pdf = { path = "crates/adapter-pdf" }
 adapter-zip = { path = "crates/adapter-zip" }
-adapter-docx = { path = "crates/adapter-docx" }
-adapter-pandoc = { path = "crates/adapter-pandoc" }
-layout = { path = "crates/layout" }
-outline = { path = "crates/outline" }
-front = { path = "crates/front" }
-debugger = { path = "crates/debugger" }
+normalize = { path = "crates/normalize" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

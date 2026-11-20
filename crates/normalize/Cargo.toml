@@ -1,0 +1,16 @@
+[package]
+name = "normalize"
+description = "Backend crudo → backend normalizado: glifos legibles en palabras y líneas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ir.workspace = true
+broker.workspace = true
+
+[dev-dependencies]
+store.workspace = true
+
+[lints]
+workspace = true
