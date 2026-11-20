@@ -810,6 +810,7 @@ version = "0.1.0"
 dependencies = [
  "broker",
  "ir",
+ "serde_json",
  "store",
 ]
 
