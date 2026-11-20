@@ -35,8 +35,12 @@ pub fn surface(g: &SurfaceGeometry) -> NormalSurface {
                     italic: w.italic,
                     color: w.color,
                 })
+                .filter_map(leader_dots)
                 .map(ocr_amount)
-                .collect();
+                .collect::<Vec<_>>();
+            if words.is_empty() {
+                continue;
+            }
             lines.push(NormalLine { angle, baseline: l.baseline, bbox, words });
         }
     }
@@ -70,6 +74,32 @@ fn ocr_amount(mut w: NormalWord) -> NormalWord {
     }
     w.text = if t.starts_with('(') && !t.ends_with(')') { format!("{t})") } else { t.to_string() };
     w
+}
+
+/// Letras que Tesseract inventa al leer una corrida de puntos guía (`......eeemene`).
+const LEADER_NOISE: &str = ".,:;-_eéecmnrvwuiolstad1'´`";
+
+/// Los puntos guía que el OCR leyó como letras: en una palabra de OCR, desde la primera
+/// corrida de 4 o más puntos, si lo que sigue es solo relleno, se corta. Queda el rótulo
+/// (`EFECTIVO......eeemene` → `EFECTIVO`, con la caja recortada en proporción) o nada, si la
+/// palabra era toda guía. El texto nativo no se toca: sus puntos guía son texto de verdad.
+fn leader_dots(mut w: NormalWord) -> Option<NormalWord> {
+    if !w.ocr {
+        return Some(w);
+    }
+    let Some(at) = w.text.find("....") else { return Some(w) };
+    let tail = &w.text[at..];
+    if !tail.chars().all(|c| LEADER_NOISE.contains(c)) {
+        return Some(w);
+    }
+    let head = w.text[..at].trim_end_matches(['.', ' ']).to_string();
+    if head.chars().count() < 2 {
+        return None;
+    }
+    let share = head.chars().count() as f32 / w.text.chars().count() as f32;
+    w.bbox.x1 = w.bbox.x0 + w.bbox.width() * share;
+    w.text = head;
+    Some(w)
 }
 
 /// Normaliza el `Back` guardado en `back`: cada superficie va al store con su linaje y el
@@ -145,6 +175,25 @@ mod tests {
         assert_eq!(fixed("Junio'"), "Junio'");
         // Ni el texto nativo.
         assert_eq!(ocr_amount(NormalWord { ocr: false, ..ocr("(808.781.131") }).text, "(808.781.131");
+    }
+
+    #[test]
+    fn ocr_leader_dots_read_as_letters_are_cut() {
+        let ocr = |text: &str| Glyph { confidence: Some(0.7), bbox: BBox { x0: 0.0, y0: 0.0, x1: 100.0, y1: 10.0 }, ..glyph(text, 0.0, 10.0) };
+        let mut g = SurfaceGeometry::new(200.0, 200.0);
+        g.glyphs = vec![ocr("EFECTIVO..................e.eeeeemeene")];
+        let w = &surface(&g).lines[0].words[0];
+        assert_eq!(w.text, "EFECTIVO");
+        assert!(w.bbox.x1 < 30.0, "la caja se recorta: {:?}", w.bbox);
+        // Toda guía: la palabra se va (y la línea, si queda vacía).
+        g.glyphs = vec![ocr("..............eercereereereevecvecerene")];
+        assert!(surface(&g).lines.is_empty());
+        // Puntos seguidos de algo que no es relleno: no se toca.
+        g.glyphs = vec![ocr("Total....1.234.567")];
+        assert_eq!(surface(&g).lines[0].words[0].text, "Total....1.234.567");
+        // Texto nativo con puntos guía: es texto.
+        g.glyphs = vec![Glyph { text: "temporarias....".into(), ..glyph("t", 0.0, 10.0) }];
+        assert_eq!(surface(&g).lines[0].words[0].text, "temporarias....");
     }
 
     #[test]
