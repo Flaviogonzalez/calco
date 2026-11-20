@@ -60,7 +60,7 @@ impl TesseractConfig {
         let digest: String = Sha256::digest(&model_bytes).iter().take(6).map(|b| format!("{b:02x}")).collect();
         let dpi = 300;
         let osd = [tessdata.clone(), exe.parent().map(|p| p.join("tessdata")).unwrap_or_default()].into_iter().find(|d| d.join("osd.traineddata").exists());
-        let model = format!("tesseract {version} {lang}.traineddata@{digest} {dpi}dpi gris{}", if osd.is_some() { " +osd" } else { "" });
+        let model = format!("tesseract {version} {lang}.traineddata@{digest} {dpi}dpi gris{}", if osd.is_some() { " +osd-guarda" } else { "" });
         Ok(TesseractConfig { exe, tessdata, osd, lang: lang.into(), dpi, model })
     }
 
@@ -101,16 +101,33 @@ impl TesseractConfig {
     /// Como [`read`](Self::read), pero si el OSD dice que el texto está girado, lee la imagen
     /// derecha y devuelve las palabras en las coordenadas de la hoja con su ángulo (90, 180 o
     /// 270), como cualquier texto girado del PDF.
+    ///
+    /// El OSD no alcanza solo: a veces gira una hoja derecha (una portada con logo) y confunde
+    /// cabeza abajo con 90°. Por eso, cuando pide girar, también se lee la hoja sin girar y,
+    /// si pidió un cuarto de vuelta, cabeza abajo; gana la lectura con más caracteres leídos
+    /// con confianza (ver `docs/experimentos/osd-guarda.md`). Las hojas que el OSD deja
+    /// derechas, que son la gran mayoría, se leen una sola vez.
     pub fn read_oriented(&self, image: Vec<u8>) -> Result<Vec<Glyph>, String> {
-        match self.orientation(&image) {
-            None | Some(0) => self.read(image),
-            Some(q) => {
-                let (w, h) = pgm_size(&image).ok_or("PGM sin encabezado")?;
-                let k = 72.0 / self.dpi as f32;
-                let words = self.read(rotate_pgm(&image, q))?;
-                Ok(words.into_iter().map(|g| unrotate_word(g, q, w as f32 * k, h as f32 * k)).collect())
+        let q = match self.orientation(&image) {
+            None | Some(0) => return self.read(image),
+            Some(q) => q,
+        };
+        let (w, h) = pgm_size(&image).ok_or("PGM sin encabezado")?;
+        let k = 72.0 / self.dpi as f32;
+        let mut candidates = vec![q, 0];
+        if q % 2 == 1 {
+            candidates.push(2);
+        }
+        let mut best: Option<(f32, u32, Vec<Glyph>)> = None;
+        for c in candidates {
+            let words = if c == 0 { self.read(image.clone())? } else { self.read(rotate_pgm(&image, c))? };
+            let score = confident_chars(&words);
+            if best.as_ref().is_none_or(|(s, _, _)| score > *s) {
+                best = Some((score, c, words));
             }
         }
+        let (_, c, words) = best.expect("al menos una lectura");
+        Ok(words.into_iter().map(|g| unrotate_word(g, c, w as f32 * k, h as f32 * k)).collect())
     }
 
     /// Las palabras de una imagen PGM (P5) en grises renderizada a `dpi()`, con sus cajas en
@@ -213,6 +230,13 @@ fn unrotate_word(mut g: Glyph, q: u32, w: f32, h: f32) -> Glyph {
     g
 }
 
+/// Cuánto texto creíble tiene una lectura: los caracteres alfanuméricos de las palabras con
+/// confianza de 0,85 o más. Una hoja leída girada da basura con confianza baja, y una leída
+/// derecha, la mayoría de sus palabras por encima (ver `docs/experimentos/ocr-vs-nativo.md`).
+fn confident_chars(words: &[Glyph]) -> f32 {
+    words.iter().filter(|g| g.confidence.unwrap_or(0.0) >= 0.85).map(|g| g.text.chars().filter(|c| c.is_alphanumeric()).count() as f32).sum()
+}
+
 /// Palabras del TSV de Tesseract (nivel 5), con la caja pasada de píxeles a puntos.
 pub fn words_from_tsv(tsv: &str, dpi: u32) -> Vec<Glyph> {
     let k = 72.0 / dpi as f32;
@@ -278,6 +302,13 @@ mod tests {
 ".as_slice(), &[1, 2, 3, 4, 5, 6]].concat();
         assert_eq!(rotate_pgm(&rotate_pgm(&pgm, 1), 3), pgm);
         assert_eq!(&rotate_pgm(&pgm, 1)[11..], &[4, 1, 5, 2, 6, 3]);
+    }
+
+    #[test]
+    fn only_confident_alphanumerics_count_as_credible_text() {
+        let w = words_from_tsv(TSV, 300);
+        // ACTIVO (0,965) cuenta sus 6 letras; el importe (0,71) no cuenta.
+        assert_eq!(confident_chars(&w), 6.0);
     }
 
     #[test]
