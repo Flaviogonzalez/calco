@@ -71,7 +71,7 @@ impl Pass for PdfOcr<'_> {
     fn apply(&self, job: &SurfaceJob, mut geometry: SurfaceGeometry, ctx: &Ctx) -> Result<SurfaceGeometry, (Reason, String)> {
         let other = |e: String| (Reason::Other("ocr".into()), e);
         let image = self.render(job, ctx).map_err(other)?;
-        let read = self.cfg.read(image).map_err(other)?;
+        let read = self.cfg.read_oriented(image).map_err(other)?;
         // Si el texto estaba convertido en curvas, los tramos rectos de las letras quedaron
         // como trazos: los que caen dentro de un glifo reconocido son parte de él.
         geometry.strokes.retain(|s| !read.iter().any(|g| inside(&s.bbox, &g.bbox)));
