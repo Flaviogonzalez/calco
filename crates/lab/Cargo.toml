@@ -13,5 +13,8 @@ normalize.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+adapter-pdf.workspace = true
+
 [lints]
 workspace = true

@@ -13,6 +13,11 @@ const SCAN_COVER: f64 = 0.5;
 /// tramos rectos de las letras (la `i`, la `l`, los guiones) quedan como trazos. En el corpus
 /// CNV, 78 de 1086 hojas de una muestra.
 const OUTLINED_STROKES: usize = 40;
+/// Una hoja sin ningún glifo dispara con menos: una imagen que cubre más de un cuarto (un
+/// escaneo con márgenes: en la muestra, 14 hojas al 49,6%) o 10 trazos (una portada con el
+/// título en curvas: 4 portadas de 15 a 36 trazos). Ver `docs/experimentos/disparo-ocr.md`.
+const BLANK_SCAN_COVER: f64 = 0.25;
+const BLANK_OUTLINED_STROKES: usize = 10;
 /// Por debajo de esto, los objetos de texto dibujan glifos sueltos.
 const LOOSE_CHARS_PER_OBJECT: f64 = 1.5;
 const LOOSE_MIN_CHARS: usize = 50;
@@ -66,7 +71,8 @@ impl Measures {
         let mut p = Vec::new();
         let scanned = self.image_cover > SCAN_COVER;
         let outlined = self.strokes >= OUTLINED_STROKES;
-        if self.glyphs < MIN_TEXT && (scanned || outlined) {
+        let blank_with_ink = self.glyphs == 0 && (self.image_cover > BLANK_SCAN_COVER || self.strokes >= BLANK_OUTLINED_STROKES);
+        if self.glyphs < MIN_TEXT && (scanned || outlined) || blank_with_ink {
             p.push("no_text_layer");
         }
         if self.glyphs >= MIN_TEXT && scanned && self.invisible * 2 > self.glyphs {
@@ -130,6 +136,23 @@ mod tests {
         // Un recuadro vacío no es texto.
         g.strokes.truncate(4);
         assert!(measure(&g, &CollidedFonts::default()).patterns().is_empty());
+        // Una portada sin glifos con el título en curvas: pocos trazos alcanzan.
+        g.strokes = (0..15).map(|i| ir::Stroke { bbox: BBox { x0: i as f32, y0: 0.0, x1: i as f32 + 0.6, y1: 7.0 }, horizontal: false, filled: true, color: None }).collect();
+        assert_eq!(measure(&g, &CollidedFonts::default()).patterns(), vec!["no_text_layer"]);
+        // Con algunos glifos, no: es una hoja con poco texto y una tabla vacía.
+        let mut with_text = page((0..5).map(|i| glyph("a", i, RenderMode::Fill)).collect(), false);
+        with_text.strokes = g.strokes.clone();
+        assert!(measure(&with_text, &CollidedFonts::default()).patterns().is_empty());
+    }
+
+    #[test]
+    fn a_scan_with_margins_has_no_text_layer() {
+        let mut g = page(vec![], false);
+        // 425 × 585 sobre una A4: el 49,6% de la hoja.
+        g.width = 595.32;
+        g.height = 841.92;
+        g.images.push(ImageBox { bbox: BBox { x0: 85.05, y0: 70.85, x1: 510.25, y1: 655.5 }, image: None });
+        assert_eq!(measure(&g, &CollidedFonts::default()).patterns(), vec!["no_text_layer"]);
     }
 
     #[test]
