@@ -96,6 +96,14 @@ impl<'a> PdfAdapter<'a> {
                 }
             }
         }
+        // El iterador de pdfium se corta en la primera página que no carga (un balance de 126
+        // páginas daba 119): las que no entregó también son hojas, y quedan corruptas.
+        for (i, s) in surfaces.iter_mut().enumerate().filter(|(_, s)| s.is_none()) {
+            if !jobs.iter().any(|j| j.surface as usize == i) {
+                out.push(Err(self.unresolved(origin, Reason::PageCorrupt, "pdfium no entregó la página").on_surface(i as u32)));
+                *s = Some(Surface::Missing { reason: Reason::PageCorrupt });
+            }
+        }
         (surfaces, jobs)
     }
 
