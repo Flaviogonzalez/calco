@@ -376,6 +376,7 @@ fn walk(page: &PdfPage, with_pixels: bool, links: &[crate::links::Link]) -> Resu
             confidence: None,
         });
     }
+    crate::gid::repair(&mut g);
     g.strokes = walk.strokes;
     g.fills = walk.fills;
     g.images = walk.images;

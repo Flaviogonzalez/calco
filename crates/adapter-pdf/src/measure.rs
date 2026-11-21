@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
 /// Las 3000 palabras en más documentos de 40 carpetas del corpus CNV (`lab/examples/ilegible.rs`).
-static LEXICON: LazyLock<HashSet<&'static str>> = LazyLock::new(|| include_str!("../data/lexico.txt").lines().collect());
+pub(crate) static LEXICON: LazyLock<HashSet<&'static str>> = LazyLock::new(|| include_str!("../data/lexico.txt").lines().collect());
 /// Palabras con letras necesarias para juzgar si la hoja se lee.
 const LEXICAL_MIN_WORDS: usize = 30;
 /// Por debajo de esta proporción de palabras del léxico, el texto es basura. En 40 carpetas
@@ -51,7 +51,8 @@ pub struct Measures {
     pub glyphs: usize,
     pub text_objects: usize,
     pub chars_per_object: f64,
-    /// Glifos con `U+FFFD`, `NUL` o del área de uso privado.
+    /// Glifos con `U+FFFD`, `NUL`, un carácter de control o del área de uso privado. Los de
+    /// control son índices de glifo que `gid::repair` no supo decodificar.
     pub unmapped: usize,
     /// Glifos de fuentes cuyo `ToUnicode` manda varios códigos al mismo carácter. Todavía no
     /// activa un patrón: en el corpus son fuentes sintéticas de un OCR anterior, con texto que
@@ -75,7 +76,7 @@ pub fn measure(g: &SurfaceGeometry, collided: &CollidedFonts) -> Measures {
     let text_objects = g.text_objects as usize;
     let unmapped = visible
         .iter()
-        .filter(|x| x.text.chars().any(|c| c == '\u{FFFD}' || c == '\0' || ('\u{E000}'..='\u{F8FF}').contains(&c)))
+        .filter(|x| x.text.chars().any(|c| c == '\u{FFFD}' || c == '\0' || crate::gid::is_control(c) || ('\u{E000}'..='\u{F8FF}').contains(&c)))
         .count();
     let collided = if collided.is_empty() { 0 } else { visible.iter().filter(|x| collided.contains(&x.font)).count() };
     let invisible = visible.iter().filter(|x| x.render_mode == RenderMode::Invisible).count();

@@ -10,6 +10,7 @@
 
 mod extract;
 mod fonts;
+mod gid;
 mod links;
 #[doc(hidden)]
 pub mod fixtures;
@@ -21,6 +22,7 @@ mod revisions;
 mod toolchain;
 
 pub use extract::{extract, extract_with_images};
+pub use gid::repair as repair_glyph_indices;
 pub use fonts::{CollidedFonts, FontMap, font_maps, font_maps_of};
 pub use links::{Link, uri_links};
 pub use measure::{Measures, measure};
