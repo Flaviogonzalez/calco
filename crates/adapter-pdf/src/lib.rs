@@ -24,7 +24,7 @@ pub use extract::{extract, extract_with_images};
 pub use fonts::{CollidedFonts, FontMap, font_maps, font_maps_of};
 pub use links::{Link, uri_links};
 pub use measure::{Measures, measure};
-pub use ocr::PdfOcr;
+pub use ocr::{PdfOcr, SharedDoc};
 pub use passes::tesseract::TesseractConfig;
 pub use render::{PageRenderer, Rgb};
 pub use revisions::{Revisions, revisions};
@@ -96,11 +96,19 @@ impl<'a> PdfAdapter<'a> {
                 }
             }
         }
+        // El iterador de pdfium se corta en la primera página que no carga (un balance de 126
+        // páginas daba 119): las que no entregó también son hojas, y quedan corruptas.
+        for (i, s) in surfaces.iter_mut().enumerate().filter(|(_, s)| s.is_none()) {
+            if !jobs.iter().any(|j| j.surface as usize == i) {
+                out.push(Err(self.unresolved(origin, Reason::PageCorrupt, "pdfium no entregó la página").on_surface(i as u32)));
+                *s = Some(Surface::Missing { reason: Reason::PageCorrupt });
+            }
+        }
         (surfaces, jobs)
     }
 
-    fn registry(&self) -> Registry<'a> {
-        Registry::standard(self.ocr.clone().map(|c| Box::new(PdfOcr::new(self.lib, c)) as Box<dyn Pass + 'a>))
+    fn registry<'s>(&'s self, doc: &'s SharedDoc<'a>) -> Registry<'s> {
+        Registry::standard(self.ocr.clone().map(|c| Box::new(PdfOcr::new(self.lib, doc, c)) as Box<dyn Pass + 's>))
     }
 }
 
@@ -162,8 +170,10 @@ impl Adapter for PdfAdapter<'_> {
         let (mut surfaces, jobs) = self.extract(origin, &doc, &collided, &links, ctx, &mut out);
         drop(doc);
 
-        // Las pasadas, una página por tarea; cada hilo con su propio registro (y su OCR).
-        let passed = ctx.par_map(jobs, || Passes::new(self.registry()), |passes, job| (job.surface as usize, passes.run(job, ctx)));
+        // Las pasadas, una página por tarea; cada hilo con su propio registro (y su OCR), y un
+        // solo documento abierto para todos los renders.
+        let shared = SharedDoc::default();
+        let passed = ctx.par_map(jobs, || Passes::new(self.registry(&shared)), |passes, job| (job.surface as usize, passes.run(job, ctx)));
         for (i, results) in passed {
             for r in results {
                 match r {

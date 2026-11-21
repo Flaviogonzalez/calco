@@ -7,24 +7,29 @@ use ir::{Hash, Reason, SurfaceGeometry};
 use crate::passes::tesseract::TesseractConfig;
 use crate::passes::{Pass, SurfaceJob};
 use pdfium_render::prelude::*;
-use std::cell::RefCell;
+use std::sync::Mutex;
 
-/// Una por hilo: guarda el último PDF abierto.
-pub struct PdfOcr<'a> {
+/// El documento que se está leyendo, abierto una sola vez y compartido por todos los hilos de
+/// OCR. pdfium se corrompe a escala si cada hilo abre su propia copia del mismo PDF (ver
+/// `docs/experimentos/pdfium-espurio.md`): con un único documento abierto y el render bajo
+/// este lock, pdfium trabaja como si hubiera un solo hilo y solo Tesseract corre en paralelo.
+pub type SharedDoc<'a> = Mutex<Option<(Hash, PdfDocument<'a>)>>;
+
+/// Una por hilo; el documento abierto es de todos.
+pub struct PdfOcr<'s, 'a> {
     lib: &'a PdfiumLib,
     cfg: TesseractConfig,
-    /// Las páginas de un mismo documento suelen llegar seguidas.
-    doc: RefCell<Option<(Hash, PdfDocument<'a>)>>,
+    doc: &'s SharedDoc<'a>,
 }
 
-impl<'a> PdfOcr<'a> {
-    pub fn new(lib: &'a PdfiumLib, cfg: TesseractConfig) -> Self {
-        PdfOcr { lib, cfg, doc: RefCell::new(None) }
+impl<'s, 'a> PdfOcr<'s, 'a> {
+    pub fn new(lib: &'a PdfiumLib, doc: &'s SharedDoc<'a>, cfg: TesseractConfig) -> Self {
+        PdfOcr { lib, cfg, doc }
     }
 
     /// La página renderizada en grises como PGM (P5), el formato más simple que lee Tesseract.
     fn render(&self, job: &SurfaceJob, ctx: &Ctx) -> Result<Vec<u8>, String> {
-        let mut cache = self.doc.borrow_mut();
+        let mut cache = self.doc.lock().unwrap_or_else(|e| e.into_inner());
         if cache.as_ref().is_none_or(|(h, _)| *h != job.origin) {
             let bytes = ctx.get(&job.origin).map_err(|e| e.to_string())?;
             let doc = self.lib.pdfium.load_pdf_from_byte_vec(bytes, None).map_err(|e| format!("{e:?}"))?;
@@ -55,7 +60,7 @@ impl<'a> PdfOcr<'a> {
     }
 }
 
-impl Pass for PdfOcr<'_> {
+impl Pass for PdfOcr<'_, '_> {
     fn name(&self) -> &str {
         "ocr"
     }
