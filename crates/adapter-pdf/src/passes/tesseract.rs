@@ -60,7 +60,7 @@ impl TesseractConfig {
         let digest: String = Sha256::digest(&model_bytes).iter().take(6).map(|b| format!("{b:02x}")).collect();
         let dpi = 300;
         let osd = [tessdata.clone(), exe.parent().map(|p| p.join("tessdata")).unwrap_or_default()].into_iter().find(|d| d.join("osd.traineddata").exists());
-        let model = format!("tesseract {version} {lang}.traineddata@{digest} {dpi}dpi gris{}", if osd.is_some() { " +osd-guarda" } else { "" });
+        let model = format!("tesseract {version} {lang}.traineddata@{digest} {dpi}dpi gris{}", if osd.is_some() { " +osd-guarda+salteo" } else { "" });
         Ok(TesseractConfig { exe, tessdata, osd, lang: lang.into(), dpi, model })
     }
 
@@ -105,28 +105,35 @@ impl TesseractConfig {
     /// El OSD no alcanza solo: a veces gira una hoja derecha (una portada con logo) y confunde
     /// cabeza abajo con 90°. Por eso, cuando pide girar, también se lee la hoja sin girar y,
     /// si pidió un cuarto de vuelta, cabeza abajo; gana la lectura con más caracteres leídos
-    /// con confianza (ver `docs/experimentos/osd-guarda.md`). Las hojas que el OSD deja
-    /// derechas, que son la gran mayoría, se leen una sola vez.
+    /// con confianza (ver `docs/experimentos/osd-guarda.md`).
+    ///
+    /// La lectura sin girar se hace primero, porque siempre hace falta, y si ya sale creíble
+    /// el OSD no se consulta: una hoja girada leída derecha da basura de confianza baja (ver
+    /// `docs/experimentos/osd-salteo.md`).
     pub fn read_oriented(&self, image: Vec<u8>) -> Result<Vec<Glyph>, String> {
+        let upright = self.read(image.clone())?;
+        if credible(&upright) {
+            return Ok(upright);
+        }
         let q = match self.orientation(&image) {
-            None | Some(0) => return self.read(image),
+            None | Some(0) => return Ok(upright),
             Some(q) => q,
         };
         let (w, h) = pgm_size(&image).ok_or("PGM sin encabezado")?;
         let k = 72.0 / self.dpi as f32;
-        let mut candidates = vec![q, 0];
+        let mut best = (confident_chars(&upright), 0, upright);
+        let mut candidates = vec![q];
         if q % 2 == 1 {
             candidates.push(2);
         }
-        let mut best: Option<(f32, u32, Vec<Glyph>)> = None;
         for c in candidates {
-            let words = if c == 0 { self.read(image.clone())? } else { self.read(rotate_pgm(&image, c))? };
+            let words = self.read(rotate_pgm(&image, c))?;
             let score = confident_chars(&words);
-            if best.as_ref().is_none_or(|(s, _, _)| score > *s) {
-                best = Some((score, c, words));
+            if score > best.0 {
+                best = (score, c, words);
             }
         }
-        let (_, c, words) = best.expect("al menos una lectura");
+        let (_, c, words) = best;
         Ok(words.into_iter().map(|g| unrotate_word(g, c, w as f32 * k, h as f32 * k)).collect())
     }
 
@@ -233,6 +240,17 @@ fn unrotate_word(mut g: Glyph, q: u32, w: f32, h: f32) -> Glyph {
 /// Cuánto texto creíble tiene una lectura: los caracteres alfanuméricos de las palabras con
 /// confianza de 0,85 o más. Una hoja leída girada da basura con confianza baja, y una leída
 /// derecha, la mayoría de sus palabras por encima (ver `docs/experimentos/ocr-vs-nativo.md`).
+/// Una lectura que no hace falta orientar: bastante texto y casi todo leído con confianza.
+fn credible(words: &[Glyph]) -> bool {
+    let all: f32 = words.iter().map(|g| g.text.chars().filter(|c| c.is_alphanumeric()).count() as f32).sum();
+    let sure = confident_chars(words);
+    sure >= CREDIBLE_CHARS && sure >= CREDIBLE_SHARE * all
+}
+
+/// Umbrales de [`credible`]: caracteres confiables mínimos y su proporción sobre el total.
+const CREDIBLE_CHARS: f32 = 200.0;
+const CREDIBLE_SHARE: f32 = 0.8;
+
 fn confident_chars(words: &[Glyph]) -> f32 {
     words.iter().filter(|g| g.confidence.unwrap_or(0.0) >= 0.85).map(|g| g.text.chars().filter(|c| c.is_alphanumeric()).count() as f32).sum()
 }
@@ -309,6 +327,16 @@ mod tests {
         let w = words_from_tsv(TSV, 300);
         // ACTIVO (0,965) cuenta sus 6 letras; el importe (0,71) no cuenta.
         assert_eq!(confident_chars(&w), 6.0);
+    }
+
+    #[test]
+    fn a_short_or_doubtful_reading_still_asks_the_osd() {
+        let w = words_from_tsv(TSV, 300);
+        assert!(!credible(&w), "6 caracteres confiables no alcanzan");
+        let many: Vec<Glyph> = (0..40).flat_map(|_| w[..1].to_vec()).collect();
+        assert!(credible(&many), "240 confiables y todos seguros");
+        let mixed: Vec<Glyph> = many.iter().cloned().chain((0..30).map(|_| w[1].clone())).collect();
+        assert!(!credible(&mixed), "demasiado texto dudoso");
     }
 
     #[test]
