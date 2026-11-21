@@ -91,9 +91,11 @@ la medición, los números no cambiaron, porque el umbral del 10 % ya las dejaba
 
 ## Límites
 
-- La tabla solo cubre los índices 3…126. Los acentos en mayúscula y la raya (`Ë` por `Í`, `±`
-  por `–`) caen más arriba en el orden Mac y en el corpus no coinciden con la lista estándar
-  corrida en uno, así que quedan sin decodificar. Son pocos y no impiden leer la hoja.
+- Los índices altos no siguen la lista publicada: hasta el 158 coinciden, y desde ahí las
+  fuentes del corpus van una posición antes (`±` por `–`, `Ë` por `Í`). La tabla `HIGH` de
+  `gid.rs` lleva los confirmados con texto (ü ° • º – “ ” Í Ó, relevados con
+  `lab/examples/glifos_altos.rs`) y cinco inferidos de la misma lista corrida (— ‘ ’ Á Ú). En los
+  dos documentos del banco no queda ningún carácter alto sin decodificar.
 - La prueba es por fuente y por página. Una fuente Mac con menos de 5 palabras en la hoja (una
   cifra suelta) no se decodifica, y sus glifos de control quedan; si superan el 10 % de la hoja,
   la hoja va al OCR.

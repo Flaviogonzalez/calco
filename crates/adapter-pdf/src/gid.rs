@@ -13,6 +13,26 @@ use std::collections::BTreeMap;
 
 /// Índices 98…126 del orden estándar de Mac, los que siguen a `asciitilde`.
 const MAC: [char; 29] = ['Ä', 'Å', 'Ç', 'É', 'Ñ', 'Ö', 'Ü', 'á', 'à', 'â', 'ä', 'ã', 'å', 'ç', 'é', 'è', 'ê', 'ë', 'í', 'ì', 'î', 'ï', 'ñ', 'ó', 'ò', 'ô', 'ö', 'õ', 'ú'];
+/// Índices altos vistos en el corpus (`lab/examples/glifos_altos.rs`). Hasta el 158 coinciden con
+/// el orden estándar de Mac; desde ahí las fuentes del corpus van una posición antes que la lista
+/// publicada. Confirmados con texto: 129 ü, 131 °, 135 • (suelto, como viñeta), 158 º, 177 –, 179 “, 180 ”, 203 Í, 207 Ó.
+/// Inferidos de la misma lista corrida: 178 —, 181 ‘, 182 ’, 200 Á, 211 Ú.
+const HIGH: [(u32, char); 14] = [
+    (129, 'ü'),
+    (131, '°'),
+    (135, '•'),
+    (158, 'º'),
+    (177, '–'),
+    (178, '—'),
+    (179, '“'),
+    (180, '”'),
+    (181, '‘'),
+    (182, '’'),
+    (200, 'Á'),
+    (203, 'Í'),
+    (207, 'Ó'),
+    (211, 'Ú'),
+];
 /// Glifos de control que hacen sospechar de una fuente.
 const MIN_CONTROL: usize = 3;
 /// Palabras con letras que tiene que dar la fuente decodificada para juzgarla.
@@ -31,7 +51,7 @@ fn mac(c: char) -> char {
     match c as u32 {
         3..=97 => char::from_u32(c as u32 + 29).unwrap(),
         g @ 98..=126 => MAC[(g - 98) as usize],
-        _ => c,
+        g => HIGH.iter().find(|(i, _)| *i == g).map_or(c, |(_, ch)| *ch),
     }
 }
 
@@ -88,6 +108,14 @@ mod tests {
         let mut g = page("ABCDEF+Arial", "ORV\u{3}PRQWRV\u{3}GH\u{3}ODV\u{3}HVFDODV\u{3}VH\u{3}DMXVWDQ\u{3}DQXDOPHQWH\u{3}HQ\u{3}HO\u{3}DxR\u{3}\u{15}\u{13}\u{15}\u{14}");
         assert!(repair(&mut g) > 0);
         assert_eq!(text(&g), "los montos de las escalas se ajustan anualmente en el año 2021");
+    }
+
+    #[test]
+    fn high_indices_decode_accented_capitals_and_dashes() {
+        // "Índice de la antigüedad –de ajuste “Banco” para los ejercicios"
+        let mut g = page("ABCDEF+Arial", "\u{cb}QGLFH\u{3}GH\u{3}OD\u{3}DQWLJ\u{81}HGDG\u{3}\u{b1}GH\u{3}DMXVWH\u{3}\u{b3}%DQFR\u{b4}\u{3}SDUD\u{3}ORV\u{3}HMHUFLFLRV");
+        assert!(repair(&mut g) > 0);
+        assert_eq!(text(&g), "Índice de la antigüedad –de ajuste “Banco” para los ejercicios");
     }
 
     #[test]
