@@ -137,6 +137,12 @@ pub fn gap_threshold(row: &[&Glyph]) -> f32 {
 /// Lo que dice el nombre de la fuente manda: el peso que informa el PDF no es confiable
 /// (pdfium da 740 para Times-Roman, 615 para Arial-BoldMT y miles para las fuentes CID). El
 /// peso solo decide cuando el nombre no dice nada (`CIDFont+F3`, `F1`) y es un peso posible.
+/// `g` es una copia corrida de `p` (la negrita simulada redibujando cada glifo).
+fn fake_bold(p: &Glyph, g: &Glyph) -> bool {
+    let shift = (p.bbox.x0 - g.bbox.x0).abs();
+    shift < 0.25 * size(g) && shift < 0.5 * p.bbox.width()
+}
+
 pub fn bold(g: &Glyph) -> bool {
     let name = g.font.to_lowercase();
     if ["bold", "black", "heavy", "semibold", "demi"].iter().any(|k| name.contains(k)) {
@@ -209,8 +215,10 @@ pub fn lines_with(glyphs: &[Glyph], cut: Cut) -> Vec<Line> {
                 split_next = true;
                 continue;
             }
-            // Negrita falsa: el mismo glifo dibujado dos veces, apenas corrido.
-            if prev.is_some_and(|p| p.text == g.text && (p.bbox.x0 - g.bbox.x0).abs() < 0.25 * size(g) && p.confidence.is_none()) {
+            // Negrita falsa: el mismo glifo dibujado dos veces, apenas corrido. El segundo tiene que
+            // caer sobre el primero (menos de medio ancho): una `ll` angosta queda a menos de
+            // 0,25 × tamaño y sin esa condición se perdía una `l` (`docs/experimentos/negrita-falsa.md`).
+            if prev.is_some_and(|p| p.text == g.text && fake_bold(p, g) && p.confidence.is_none()) {
                 continue;
             }
             let gap = prev.map_or(f32::MAX, |p| g.bbox.x0 - p.bbox.x1);
@@ -309,6 +317,17 @@ mod tests {
     fn fake_bold_duplicates_are_dropped() {
         let gs = vec![glyph("T", 10.0, 20.0, 10.0), glyph("T", 10.3, 20.0, 10.0), glyph("o", 15.0, 20.0, 10.0), glyph("o", 15.3, 20.0, 10.0)];
         assert_eq!(lines(&gs)[0].words[0].text, "To");
+    }
+
+    #[test]
+    fn a_narrow_double_l_is_not_fake_bold() {
+        // "ella" en una fuente donde la `l` mide 2,2 pt a 10 pt: la segunda `l` empieza 2,4 pt
+        // después de la primera, menos que 0,25 × tamaño.
+        let mut gs = vec![glyph("e", 10.0, 20.0, 10.0), glyph("l", 15.6, 20.0, 10.0), glyph("l", 18.0, 20.0, 10.0), glyph("a", 20.4, 20.0, 10.0)];
+        for g in &mut gs[1..3] {
+            g.bbox.x1 = g.bbox.x0 + 2.2;
+        }
+        assert_eq!(lines(&gs)[0].words[0].text, "ella");
     }
 
     #[test]
