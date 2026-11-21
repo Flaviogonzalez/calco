@@ -18,11 +18,11 @@ fn key(w: &str) -> Option<String> {
 /// GID 98…126 del orden estándar de Mac (los que siguen a `asciitilde`).
 const MAC: &str = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü";
 
+/// El índice es el carácter que entrega pdfium: 3…97 es ASCII corrido en 29, 98…126 las tildes.
 fn decode(c: char) -> char {
-    let g = c as u32 + 29;
-    match g {
-        0x20..=0x7E => char::from_u32(g).unwrap(),
-        98..=126 => MAC.chars().nth((g - 98) as usize).unwrap(),
+    match c as u32 {
+        3..=97 => char::from_u32(c as u32 + 29).unwrap(),
+        g @ 98..=126 => MAC.chars().nth((g - 98) as usize).unwrap(),
         _ => c,
     }
 }
