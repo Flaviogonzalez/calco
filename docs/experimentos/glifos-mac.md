@@ -35,11 +35,11 @@ la tabla Mac y mide cuánto cae en el léxico:
 
 | corrida | hojas nativas | con glifos de control | documentos | decodificables (léxico ≥ 0,5) | otro orden (léxico < 0,5) | pocas palabras |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 80 carpetas | 97.634 | 390 | 145 | 115 (20.745 palabras) | 1 | 274 |
+| 80 carpetas | 97.634 | 168 | 28 | 115 (20.959 palabras) | 0 | 53 |
 | 40 carpetas | 40.727 | 681 | 75 | 83 (2.858 palabras) | 127 (3.034) | 471 |
 | 15 carpetas | 15.052 | 5 | 4 | 0 | 0 | 5 |
 
-En las 80 carpetas, de las palabras decodificadas el 74,9 % está en el léxico. Las hojas "de
+En las 80 carpetas, de las palabras decodificadas el 86,5 % está en el léxico. (La tabla cuenta ya sin U+0002, ver más abajo; las 40 y las 15 carpetas son de la primera medición, que lo incluía.) Las hojas "de
 pocas palabras" casi siempre son un título o una cifra en una fuente rota dentro de una hoja
 sana, y quedan como estaban.
 
