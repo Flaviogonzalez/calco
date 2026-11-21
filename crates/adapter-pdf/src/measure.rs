@@ -1,9 +1,30 @@
-//! Medidas de patrones sobre la geometría cruda. Son contadores baratos y ninguno
-//! necesita entender el idioma. Los umbrales son provisorios: los calibra el observatorio.
+//! Medidas de patrones sobre la geometría cruda. Son contadores baratos; el único que
+//! entiende el idioma es el léxico, que separa el texto legible del que una fuente con el
+//! `ToUnicode` corrido convierte en basura. Los umbrales son provisorios: los calibra el
+//! observatorio.
 
 use crate::fonts::CollidedFonts;
 use ir::{SurfaceGeometry, RenderMode};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::LazyLock;
+
+/// Las 3000 palabras en más documentos de 40 carpetas del corpus CNV (`lab/examples/ilegible.rs`).
+static LEXICON: LazyLock<HashSet<&'static str>> = LazyLock::new(|| include_str!("../data/lexico.txt").lines().collect());
+/// Palabras con letras necesarias para juzgar si la hoja se lee.
+const LEXICAL_MIN_WORDS: usize = 30;
+/// Por debajo de esta proporción de palabras del léxico, el texto es basura. En 40 carpetas
+/// hay 150 hojas por debajo del 10% y ninguna entre 10% y 20%; en 15 carpetas que no
+/// aportaron al léxico, la hoja legible más baja tiene 17,9%. Ver
+/// `docs/experimentos/texto-ilegible.md`.
+const LEXICAL_RATIO: f64 = 0.1;
+/// La otra cara de la misma basura: una fuente que manda las letras a símbolos deja palabras
+/// como `i&j` o `0c#q`, que no tienen tres letras y el léxico no ve. Una hoja con al menos
+/// `SYMBOL_MIN_WORDS` palabras, la mitad sin letra ni dígito y menos del 10% con letras es
+/// basura. Las tablas legítimas llenas de `$` y `-` llegan a 55% de símbolos pero conservan
+/// más del 17% de palabras con letras.
+const SYMBOL_MIN_WORDS: usize = 50;
+const SYMBOL_RATIO: f64 = 0.5;
+const SYMBOL_LETTER_RATIO: f64 = 0.1;
 
 /// Páginas con menos glifos que esto se consideran sin texto.
 const MIN_TEXT: usize = 20;
@@ -39,6 +60,12 @@ pub struct Measures {
     pub invisible: usize,
     pub image_cover: f64,
     pub strokes: usize,
+    /// Palabras de la hoja según `normalize`, y cuántas no tienen letra ni dígito.
+    pub words: usize,
+    pub symbol_words: usize,
+    /// Palabras de tres caracteres o más con alguna letra, y cuántas están en el léxico.
+    pub letter_words: usize,
+    pub lexical: usize,
 }
 
 /// `collided` son las fuentes del documento con el `ToUnicode` roto (`font_maps`).
@@ -54,6 +81,7 @@ pub fn measure(g: &SurfaceGeometry, collided: &CollidedFonts) -> Measures {
     let invisible = visible.iter().filter(|x| x.render_mode == RenderMode::Invisible).count();
     let area = (g.width * g.height) as f64;
     let covered: f64 = g.images.iter().map(|i| (i.bbox.width() * i.bbox.height()) as f64).sum();
+    let Words { words, symbol_words, letter_words, lexical } = lexical_words(g, glyphs);
     Measures {
         glyphs,
         text_objects,
@@ -63,6 +91,38 @@ pub fn measure(g: &SurfaceGeometry, collided: &CollidedFonts) -> Measures {
         invisible,
         image_cover: if area > 0.0 { (covered / area).clamp(0.0, 1.0) } else { 0.0 },
         strokes: g.strokes.len(),
+        words,
+        symbol_words,
+        letter_words,
+        lexical,
+    }
+}
+
+#[derive(Default)]
+struct Words {
+    words: usize,
+    symbol_words: usize,
+    letter_words: usize,
+    lexical: usize,
+}
+
+/// Las palabras de la página como las arma `normalize`, solo si hay texto para juzgar.
+fn lexical_words(g: &SurfaceGeometry, glyphs: usize) -> Words {
+    if glyphs < LEXICAL_MIN_WORDS * 3 {
+        return Words::default();
+    }
+    let n = normalize::surface(g);
+    let all: Vec<&str> = n.lines.iter().flat_map(|l| &l.words).map(|w| w.text.as_str()).collect();
+    let letters: Vec<String> = all
+        .iter()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+        .filter(|t| t.chars().count() >= 3 && t.chars().any(char::is_alphabetic))
+        .collect();
+    Words {
+        words: all.len(),
+        symbol_words: all.iter().filter(|w| !w.chars().any(char::is_alphanumeric)).count(),
+        letter_words: letters.len(),
+        lexical: letters.iter().filter(|w| LEXICON.contains(w.as_str())).count(),
     }
 }
 
@@ -83,8 +143,15 @@ impl Measures {
         }
         if self.glyphs >= MIN_TEXT && self.unmapped as f64 > UNMAPPED_RATIO * self.glyphs as f64 {
             p.push("unmapped_font");
+        } else if self.letter_words >= LEXICAL_MIN_WORDS && (self.lexical as f64) < LEXICAL_RATIO * self.letter_words as f64 || self.mostly_symbols() {
+            p.push("garbled_text");
         }
         p.into_iter().map(String::from).collect()
+    }
+
+    fn mostly_symbols(&self) -> bool {
+        let w = self.words as f64;
+        self.words >= SYMBOL_MIN_WORDS && self.symbol_words as f64 >= SYMBOL_RATIO * w && (self.letter_words as f64) < SYMBOL_LETTER_RATIO * w
     }
 
     pub fn to_map(&self) -> BTreeMap<String, f64> {
@@ -97,6 +164,10 @@ impl Measures {
             ("invisible".into(), self.invisible as f64),
             ("image_cover".into(), self.image_cover),
             ("strokes".into(), self.strokes as f64),
+            ("words".into(), self.words as f64),
+            ("symbol_words".into(), self.symbol_words as f64),
+            ("letter_words".into(), self.letter_words as f64),
+            ("lexical".into(), self.lexical as f64),
         ])
     }
 }
@@ -180,5 +251,31 @@ mod tests {
         let mut gs: Vec<_> = (0..30).map(|i| glyph("a", i / 5, RenderMode::Fill)).collect();
         gs.extend((0..10).map(|i| glyph("\u{E001}", 10 + i, RenderMode::Fill)));
         assert_eq!(measure(&page(gs, false), &CollidedFonts::default()).patterns(), vec!["unmapped_font"]);
+    }
+
+    #[test]
+    fn words_outside_the_lexicon_mean_garbled_text() {
+        let base = measure(&page(vec![], false), &CollidedFonts::default());
+        let with = |letter_words, lexical| Measures { glyphs: 400, text_objects: 40, chars_per_object: 10.0, letter_words, lexical, ..base.clone() };
+        assert_eq!(with(60, 3).patterns(), vec!["garbled_text"]);
+        assert!(with(60, 12).patterns().is_empty(), "un directorio lleno de nombres propios se lee");
+        assert!(with(20, 0).patterns().is_empty(), "muy pocas palabras para juzgar");
+    }
+
+    #[test]
+    fn a_page_of_symbols_is_garbled_text() {
+        let base = measure(&page(vec![], false), &CollidedFonts::default());
+        let with = |words, symbol_words, letter_words| Measures { glyphs: 1000, text_objects: 100, chars_per_object: 10.0, words, symbol_words, letter_words, lexical: letter_words, ..base.clone() };
+        assert_eq!(with(390, 320, 3).patterns(), vec!["garbled_text"]);
+        assert!(with(438, 163, 78).patterns().is_empty(), "una tabla de notas con $ y guiones se lee");
+        assert!(with(400, 300, 80).patterns().is_empty(), "símbolos, pero con palabras");
+        assert!(with(40, 38, 0).patterns().is_empty(), "muy pocas palabras para juzgar");
+    }
+
+    #[test]
+    fn the_lexicon_knows_the_usual_words() {
+        for w in ["estados", "financieros", "patrimonio", "diciembre"] {
+            assert!(LEXICON.contains(w), "{w}");
+        }
     }
 }

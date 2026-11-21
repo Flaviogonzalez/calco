@@ -20,11 +20,19 @@ pub struct PdfOcr<'s, 'a> {
     lib: &'a PdfiumLib,
     cfg: TesseractConfig,
     doc: &'s SharedDoc<'a>,
+    /// En vez de sumar lo leído al texto nativo, lo reemplaza: para páginas cuyas fuentes no
+    /// traen Unicode útil (`unmapped_font`), donde el texto nativo es basura.
+    replace: bool,
 }
 
 impl<'s, 'a> PdfOcr<'s, 'a> {
     pub fn new(lib: &'a PdfiumLib, doc: &'s SharedDoc<'a>, cfg: TesseractConfig) -> Self {
-        PdfOcr { lib, cfg, doc }
+        PdfOcr { lib, cfg, doc, replace: false }
+    }
+
+    /// La pasada que descarta el texto nativo y deja solo lo que lee el OCR.
+    pub fn replacing(lib: &'a PdfiumLib, doc: &'s SharedDoc<'a>, cfg: TesseractConfig) -> Self {
+        PdfOcr { lib, cfg, doc, replace: true }
     }
 
     /// La página renderizada en grises como PGM (P5), el formato más simple que lee Tesseract.
@@ -62,7 +70,7 @@ impl<'s, 'a> PdfOcr<'s, 'a> {
 
 impl Pass for PdfOcr<'_, '_> {
     fn name(&self) -> &str {
-        "ocr"
+        if self.replace { "ocr-reemplazo" } else { "ocr" }
     }
 
     fn version(&self) -> &str {
@@ -80,6 +88,9 @@ impl Pass for PdfOcr<'_, '_> {
         // Si el texto estaba convertido en curvas, los tramos rectos de las letras quedaron
         // como trazos: los que caen dentro de un glifo reconocido son parte de él.
         geometry.strokes.retain(|s| !read.iter().any(|g| inside(&s.bbox, &g.bbox)));
+        if self.replace {
+            geometry.glyphs.clear();
+        }
         geometry.glyphs.extend(read);
         Ok(geometry)
     }

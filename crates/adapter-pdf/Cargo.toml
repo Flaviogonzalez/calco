@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 ir.workspace = true
 broker.workspace = true
+normalize.workspace = true
 sha2.workspace = true
 pdfium-render = { version = "0.9.4", default-features = false, features = ["pdfium_latest", "thread_safe"] }
 lopdf = { version = "0.45", default-features = false }

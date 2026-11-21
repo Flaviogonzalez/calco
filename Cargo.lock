@@ -9,6 +9,7 @@ dependencies = [
  "broker",
  "ir",
  "lopdf",
+ "normalize",
  "pdfium-render",
  "png",
  "sha2",

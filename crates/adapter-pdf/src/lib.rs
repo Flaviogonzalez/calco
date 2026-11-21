@@ -108,7 +108,13 @@ impl<'a> PdfAdapter<'a> {
     }
 
     fn registry<'s>(&'s self, doc: &'s SharedDoc<'a>) -> Registry<'s> {
-        Registry::standard(self.ocr.clone().map(|c| Box::new(PdfOcr::new(self.lib, doc, c)) as Box<dyn Pass + 's>))
+        let r = Registry::standard(self.ocr.clone().map(|c| Box::new(PdfOcr::new(self.lib, doc, c)) as Box<dyn Pass + 's>));
+        // Las fuentes sin Unicode útil, o con uno corrido, dibujan bien pero su texto es
+        // basura: se lee la página.
+        match &self.ocr {
+            Some(c) => r.pass("unmapped_font", PdfOcr::replacing(self.lib, doc, c.clone())).pass("garbled_text", PdfOcr::replacing(self.lib, doc, c.clone())),
+            None => r,
+        }
     }
 }
 
