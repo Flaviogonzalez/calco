@@ -70,7 +70,7 @@ engine anterior.
 sh vendor/fetch-pdfium.sh
 sh vendor/fetch-tessdata.sh
 cargo test --all-features
-cargo run --release --example cnv -- salida/ ../corpus/30538748478/*.pdf
+cargo run --release --example cnv -- salida/ ../cnv/corpus/30538748478/*.pdf
 cargo run --release --features cli -- run <ruta> --policy examples/cnv/policy.json --format text
 ```
 
