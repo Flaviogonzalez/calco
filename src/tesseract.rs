@@ -59,11 +59,13 @@ pub struct Reading {
     /// Caracteres alfanuméricos leídos con confianza alta: la medida con la que se eligió la
     /// orientación.
     pub confident_chars: f32,
+    /// Cuántas veces se llamó a Tesseract, contando el OSD: lo que costó la página.
+    pub calls: u32,
 }
 
 impl Reading {
     pub fn step(&self, ocr: &Tesseract) -> Step {
-        let measures = BTreeMap::from([("words".into(), self.words.len() as f64), ("turned".into(), self.turned as f64), ("confident_chars".into(), self.confident_chars as f64)]);
+        let measures = BTreeMap::from([("words".into(), self.words.len() as f64), ("turned".into(), self.turned as f64), ("confident_chars".into(), self.confident_chars as f64), ("calls".into(), self.calls as f64)]);
         Step::new(ocr.model()).measures(measures).note(match self.turned {
             0 => "leída derecha".to_string(),
             q => format!("leída girada {}°", q * 90),
@@ -177,19 +179,26 @@ impl Tesseract {
     pub fn read_oriented(&self, image: &Gray) -> Result<Reading, String> {
         let upright = self.read(image)?;
         let upright_score = confident_chars(&upright);
+        let mut calls = 1;
         // Tesseract lee solo los renglones verticales de una hoja girada, pero devuelve las
         // palabras como columnas sin ángulo: parece creíble y no lo es. Si la mayoría de las
-        // palabras son verticales, se prueban los dos cuartos de vuelta y se ignora la lectura
-        // derecha (ver `docs/experimentos/ocr-vertical.md`).
+        // palabras son verticales, la lectura derecha se ignora y se lee la hoja girada un cuarto
+        // (ver `docs/experimentos/ocr-vertical.md`).
         let vertical = mostly_vertical(&upright);
         if credible(&upright) && !vertical {
-            return Ok(Reading { words: upright, turned: 0, confident_chars: upright_score });
+            return Ok(Reading { words: upright, turned: 0, confident_chars: upright_score, calls });
         }
         let candidates = if vertical {
-            vec![1, 3]
+            // La lectura derecha dice para qué lado corre el texto, así que en general alcanza
+            // con un cuarto de vuelta; si no está claro, se prueban los dos.
+            match flow(&upright) {
+                Some(q) => vec![q, 4 - q],
+                None => vec![1, 3],
+            }
         } else {
+            calls += 1;
             match self.orientation(image) {
-                None | Some(0) => return Ok(Reading { words: upright, turned: 0, confident_chars: upright_score }),
+                None | Some(0) => return Ok(Reading { words: upright, turned: 0, confident_chars: upright_score, calls }),
                 // Cuando pide un cuarto de vuelta, también se prueba cabeza abajo.
                 Some(q) if q % 2 == 1 => vec![q, 2],
                 Some(q) => vec![q],
@@ -198,15 +207,21 @@ impl Tesseract {
         let k = 72.0 / self.dpi as f32;
         let (w, h) = (image.width as f32 * k, image.height as f32 * k);
         let mut best = if vertical { (f32::MIN, 0, upright) } else { (upright_score, 0, upright) };
-        for c in candidates {
+        for (i, c) in candidates.into_iter().enumerate() {
+            // Con la dirección deducida, la segunda lectura solo hace falta si la primera no es
+            // creíble.
+            if vertical && i > 0 && best.1 != 0 && credible(&best.2) {
+                break;
+            }
             let words = self.read(&image.rotate(c))?;
+            calls += 1;
             let score = confident_chars(&words);
             if score > best.0 {
                 best = (score, c, words);
             }
         }
         let (score, c, words) = best;
-        Ok(Reading { words: words.into_iter().map(|g| unrotate_word(g, c, w, h)).collect(), turned: c, confident_chars: score })
+        Ok(Reading { words: words.into_iter().map(|g| unrotate_word(g, c, w, h)).collect(), turned: c, confident_chars: score, calls })
     }
 
     /// Cuántos cuartos de vuelta en sentido horario hay que girar la imagen para que el texto
@@ -296,6 +311,26 @@ fn credible(words: &[Glyph]) -> bool {
 fn mostly_vertical(words: &[Glyph]) -> bool {
     let long: Vec<&Glyph> = words.iter().filter(|g| g.text.chars().count() >= 3).collect();
     long.len() >= 5 && long.iter().filter(|g| g.bbox.height() > g.bbox.width()).count() * 2 > long.len()
+}
+
+/// Para qué lado corre el texto de una hoja girada, según la lectura derecha. Tesseract lee las
+/// columnas siempre de arriba abajo: si el texto baja, las palabras le salen bien; si sube, las lee
+/// cabeza abajo y salen basura. En el conjunto sintético, las palabras verticales seguras son el
+/// 100 % en un caso y el 9 % en el otro. Si baja, la imagen se endereza con tres cuartos de vuelta;
+/// si sube, con uno. `None` con menos de cinco palabras verticales o una proporción ambigua.
+fn flow(words: &[Glyph]) -> Option<u32> {
+    let tall: Vec<&Glyph> = words.iter().filter(|g| g.text.chars().count() >= 2 && g.bbox.height() > g.bbox.width()).collect();
+    if tall.len() < 5 {
+        return None;
+    }
+    let sure = tall.iter().filter(|g| g.confidence >= SURE).count() as f32 / tall.len() as f32;
+    if sure >= 0.6 {
+        Some(3)
+    } else if sure <= 0.3 {
+        Some(1)
+    } else {
+        None
+    }
 }
 
 fn confident_chars(words: &[Glyph]) -> f32 {
@@ -437,6 +472,17 @@ mod tests {
         assert!(!mostly_vertical(&vec![w.clone(); 6]));
         assert!(mostly_vertical(&vec![turned(&w); 6]));
         assert!(!mostly_vertical(&vec![turned(&w); 3]), "pocas palabras no alcanzan");
+    }
+
+    #[test]
+    fn the_confidence_of_vertical_words_says_which_way_the_text_runs() {
+        let w = words_from_tsv(TSV, 300).remove(0);
+        let tall = |conf: f32| Glyph { bbox: BBox { x0: 100.0, y0: 0.0, x1: 110.0, y1: 60.0 }, confidence: conf, ..w.clone() };
+        assert_eq!(flow(&vec![tall(0.95); 8]), Some(3), "legibles: el texto baja");
+        assert_eq!(flow(&vec![tall(0.30); 8]), Some(1), "basura: Tesseract las leyó cabeza abajo, el texto sube");
+        let half: Vec<Glyph> = (0..8).map(|i| tall(if i % 2 == 0 { 0.95 } else { 0.3 })).collect();
+        assert_eq!(flow(&half), None, "ambiguo: se prueban los dos lados");
+        assert_eq!(flow(&vec![tall(0.95); 3]), None, "pocas palabras no alcanzan");
     }
 
     #[test]

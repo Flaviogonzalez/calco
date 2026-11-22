@@ -26,8 +26,10 @@ pub enum Case {
     Loose,
     /// La página como imagen: hay que leerla.
     Scan,
-    /// El escaneo girado un cuarto de vuelta.
+    /// El escaneo girado un cuarto de vuelta en sentido horario: el texto baja.
     ScanRotated,
+    /// El escaneo girado un cuarto de vuelta en sentido antihorario: el texto sube.
+    ScanRotatedLeft,
     /// Escaneo con una capa de OCR previo invisible encima (modo de render 3).
     ScanWithInvisibleText,
     /// Escaneo malo: 100 dpi y 3% de píxeles con ruido. El caso que separa un modelo de OCR de
@@ -35,11 +37,12 @@ pub enum Case {
     ScanNoisy,
 }
 
-pub const CASES: [(Case, &str); 6] = [
+pub const CASES: [(Case, &str); 7] = [
     (Case::Native, "nativo"),
     (Case::Loose, "glifos-sueltos"),
     (Case::Scan, "escaneo"),
     (Case::ScanRotated, "escaneo-girado"),
+    (Case::ScanRotatedLeft, "escaneo-girado-izquierda"),
     (Case::ScanWithInvisibleText, "escaneo-con-ocr-previo"),
     (Case::ScanNoisy, "escaneo-ruidoso"),
 ];
@@ -56,11 +59,12 @@ pub fn generate(dir: &Path, pdfium: &Pdfium, pages: usize, seed: u64) -> Result<
                 Case::Native => PageContent::Text(native_content(lines, false), W, H),
                 Case::Loose => PageContent::Text(loose_content(lines), W, H),
                 Case::ScanNoisy => PageContent::Image(noisy(render_native(pdfium, lines, 100)?, seed), W, H, None),
-                Case::Scan | Case::ScanRotated | Case::ScanWithInvisibleText => {
+                Case::Scan | Case::ScanRotated | Case::ScanRotatedLeft | Case::ScanWithInvisibleText => {
                     let gray = render_native(pdfium, lines, SCAN_DPI)?;
                     match case {
                         Case::Scan => PageContent::Image(gray, W, H, None),
                         Case::ScanRotated => PageContent::Image(gray.rotate(1), H, W, None),
+                        Case::ScanRotatedLeft => PageContent::Image(gray.rotate(3), H, W, None),
                         _ => PageContent::Image(gray, W, H, Some(native_content(lines, true))),
                     }
                 }

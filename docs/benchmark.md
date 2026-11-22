@@ -5,8 +5,8 @@ se regeneran con `bench synth` y `bench run`.
 
 ## Los conjuntos
 
-El **sintético** son seis PDFs generados con su verdad: uno nativo, uno con glifos sueltos, un
-escaneo, un escaneo girado, un escaneo con una capa de OCR previa invisible y un escaneo ruidoso
+El **sintético** son siete PDFs generados con su verdad: uno nativo, uno con glifos sueltos, un
+escaneo, dos escaneos girados (uno para cada lado), un escaneo con una capa de OCR previa invisible y un escaneo ruidoso
 (100 dpi con 3 % de sal y pimienta). Como se conoce el texto, mide error por carácter e importes
 encontrados. Sirvió desde la primera corrida: encontró que las hojas giradas se leían en
 desorden ([`experimentos/ocr-vertical.md`](experimentos/ocr-vertical.md)) y que el propio
@@ -64,6 +64,22 @@ por defecto del binario (`--denoise auto`), y `explain` muestra las motas de cad
 
 **`tessdata_fast`.** Sigue pendiente: hay que bajar el modelo, y se mide igual que los otros.
 
+**Hojas giradas en dos lecturas en vez de tres.** La lectura derecha ya dice para qué lado
+corre el texto ([`experimentos/ocr-vertical.md`](experimentos/ocr-vertical.md)), así que la hoja
+girada baja de ~8,4 s a ~5,7 s en el sintético, con el mismo texto, para los dos sentidos de
+giro. En el conjunto fijo las 460 páginas dan el mismo texto que la referencia (la corrida tardó
+0,92× la referencia, pero no puedo atribuir esa diferencia al cambio, porque el texto no cambió en
+ninguna página).
+
+## La muestra fresca
+
+Las 15 carpetas que nunca se miraron (`cnv-fresca.txt`) suman 446 páginas, de las que solo 44
+(10 %) van a OCR, contra 32 % en el conjunto fijo. Se leyeron en 160 s con un hilo, sin fallas.
+El costo por ruta se sostiene: una página con OCR cuesta 3,5 s de media, contra 3,8 s en el fijo,
+y con los costos por ruta del fijo y la mezcla de la fresca el modelo predice 171 s (7 % de más).
+Lo que cambia de una muestra a otra es la mezcla, no el costo por página, y por eso el modelo da
+la capacidad según la proporción de OCR.
+
 ## Escalado
 
 `bench scaling` corre el conjunto fijo con N hilos en un proceso y con N procesos de un hilo
@@ -109,7 +125,7 @@ Un millón de páginas de la CNV son unas 618 horas-núcleo, o sea cinco horas e
 
 Para un pedido interactivo, la latencia la manda la página más cara. Con la mezcla medida, un
 documento de 100 páginas tarda 123 s con un worker, 32 s con 4, 17 s con 8 y 9,5 s con 16, y ya
-no baja más, porque una sola página con OCR girado tarda unos 9 s.
+no baja más, porque la página más cara del conjunto tarda unos 9 s.
 
 ## El servidor contra el modelo
 

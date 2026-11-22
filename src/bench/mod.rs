@@ -379,7 +379,10 @@ pub struct Comparison {
     pub better: usize,
     pub worse: usize,
     pub neutral: usize,
+    /// Páginas de la referencia que la nueva corrida no tiene: una regresión.
     pub missing: usize,
+    /// Páginas que la referencia no tenía (un caso nuevo del conjunto): no se juzgan.
+    pub added: usize,
     pub deltas: Vec<Delta>,
     /// Tiempo de la nueva sobre la de referencia (menos de 1 es más rápida).
     pub wall_ratio: f64,
@@ -391,10 +394,10 @@ pub struct Comparison {
 /// Compara una corrida contra la de referencia, página por página.
 pub fn compare(base: &Report, new: &Report) -> Comparison {
     let old: BTreeMap<(&str, u32), &Record> = base.records.iter().map(|r| ((r.doc.as_str(), r.surface), r)).collect();
-    let mut c = Comparison { pages: new.records.len(), unchanged: 0, better: 0, worse: 0, neutral: 0, missing: 0, deltas: Vec::new(), wall_ratio: new.wall_ms / base.wall_ms.max(1e-9), stage_ratio: BTreeMap::new(), cer: None };
+    let mut c = Comparison { pages: new.records.len(), unchanged: 0, better: 0, worse: 0, neutral: 0, missing: 0, added: 0, deltas: Vec::new(), wall_ratio: new.wall_ms / base.wall_ms.max(1e-9), stage_ratio: BTreeMap::new(), cer: None };
     for r in &new.records {
         let Some(o) = old.get(&(r.doc.as_str(), r.surface)) else {
-            c.missing += 1;
+            c.added += 1;
             continue;
         };
         if o.quality.text_hash == r.quality.text_hash && o.outcome == r.outcome {
@@ -409,7 +412,8 @@ pub fn compare(base: &Report, new: &Report) -> Comparison {
         }
         c.deltas.push(Delta { doc: r.doc.clone(), surface: r.surface, verdict, detail });
     }
-    c.missing += base.records.len().saturating_sub(new.records.len() - c.missing);
+    let present: std::collections::BTreeSet<(&str, u32)> = new.records.iter().map(|r| (r.doc.as_str(), r.surface)).collect();
+    c.missing = old.keys().filter(|k| !present.contains(*k)).count();
     for (k, v) in &new.stages {
         if let Some(b) = base.stages.get(k).filter(|b| b.mean_ms > 0.0) {
             c.stage_ratio.insert(k.clone(), v.mean_ms / b.mean_ms);
@@ -530,6 +534,24 @@ mod tests {
         assert_eq!((0..7).filter(|&i| s.takes(i)).collect::<Vec<_>>(), [1, 4]);
         assert!(Shard::parse("3/3").is_none() && Shard::parse("0/0").is_none());
         assert!((0..5).all(|i| Shard::ALL.takes(i)));
+    }
+
+    #[test]
+    fn compare_judges_changed_pages_and_tells_missing_from_new_ones() {
+        let rec = |doc: &str, surface: u32, amounts: usize, hash: u64| Record {
+            doc: doc.into(),
+            surface,
+            action: crate::rules::Action::Keep,
+            rule: String::new(),
+            outcome: "drawn".into(),
+            signals: BTreeMap::new(),
+            quality: crate::runner::Quality { amounts, text_hash: hash.to_string(), ..Default::default() },
+        };
+        let report = |records: Vec<Record>| Report { set: String::new(), policy: String::new(), jobs: 1, wall_ms: 1.0, docs: 0, pages: records.len(), peak_mem_mb: 0.0, ocr_model: String::new(), ocr_fixed_ms: 0.0, stages: BTreeMap::new(), routes: BTreeMap::new(), page_costs: Vec::new(), doc_costs: Vec::new(), records, truth: None, failures: Vec::new() };
+        let base = report(vec![rec("a", 0, 5, 1), rec("a", 1, 5, 2), rec("b", 0, 5, 3)]);
+        let new = report(vec![rec("a", 0, 5, 1), rec("a", 1, 3, 9), rec("c", 0, 5, 4)]);
+        let c = compare(&base, &new);
+        assert_eq!((c.unchanged, c.worse, c.missing, c.added), (1, 1, 1, 1), "a p1 pierde importes, b falta, c es nueva");
     }
 
     #[test]

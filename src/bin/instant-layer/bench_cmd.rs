@@ -120,7 +120,7 @@ fn compare_cmd(rest: &[String]) -> Result<(), String> {
     for d in &c.deltas {
         println!("{:?} {} p{}: {}", d.verdict, d.doc, d.surface + 1, d.detail);
     }
-    println!("{} páginas: {} iguales, {} mejoran, {} empeoran, {} cambian sin dirección, {} faltan", c.pages, c.unchanged, c.better, c.worse, c.neutral, c.missing);
+    println!("{} páginas: {} iguales, {} mejoran, {} empeoran, {} cambian sin dirección, {} faltan, {} nuevas", c.pages, c.unchanged, c.better, c.worse, c.neutral, c.missing, c.added);
     println!("tiempo: {:.2}× la referencia", c.wall_ratio);
     for (k, v) in &c.stage_ratio {
         println!("  {k:<10} {v:.2}×");

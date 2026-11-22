@@ -37,9 +37,25 @@ nada que esas lecturas no digan.
 
 Ninguna otra página del conjunto sintético cambió.
 
-## Pendiente
+## De tres lecturas a dos
 
-La hoja girada ahora cuesta tres lecturas. Se podría bajar a dos, decidiendo el sentido con las
-cajas de la lectura derecha: Tesseract ya sabe hacia dónde van las letras, y solo no lo dice.
-Antes de eso hay que medir cuántas hojas giradas tiene el corpus real, para saber si el costo
-importa.
+La hoja girada costaba tres lecturas: la derecha, que se descarta, y una por cada cuarto de vuelta.
+La idea era decidir el sentido con la lectura derecha, y una sonda en `flow` mostró de dónde sale.
+El orden de las palabras no sirve: Tesseract lee las columnas siempre de arriba abajo. Pero
+justamente por eso, si el texto baja, las palabras le salen bien, y si sube, las lee cabeza abajo y
+salen basura ("S6O'9LE'B6€"). En el sintético, las palabras verticales seguras (confianza ≥ 0,85)
+son el 100 % cuando el texto baja y el 9 % cuando sube.
+
+`flow` decide con eso. Con el 60 % o más de palabras seguras, el texto baja y se lee con tres
+cuartos de vuelta; con el 30 % o menos, sube y se lee con uno. En el medio, o con menos de cinco
+palabras verticales, se prueban los dos lados como antes, y también si la lectura elegida no
+resulta creíble. Para probar el otro sentido se agregó el caso `escaneo-girado-izquierda` al
+sintético.
+
+| caso | lecturas | tiempo por hoja | error por carácter |
+| --- | --- | --- | --- |
+| `escaneo-girado`, antes | 3 | ~8,4 s | 0,00 % |
+| `escaneo-girado`, después | 2 | ~5,7 s | 0,00 % |
+| `escaneo-girado-izquierda` | 2 | ~5,6 s | 0,00 % |
+
+La traza de OCR ahora dice cuántas veces se llamó a Tesseract (`calls`, contando el OSD).
