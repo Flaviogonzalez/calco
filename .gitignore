@@ -4,6 +4,7 @@ target/
 # Binarios de terceros (se bajan con vendor/fetch-pdfium.sh)
 vendor/pdfium/
 vendor/tessdata/
+vendor/tessdata_fast/
 spike/vendor/pdfium/
 
 # Salidas generadas por el spike

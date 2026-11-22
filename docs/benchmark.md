@@ -62,7 +62,15 @@ píxel y el escaneo ruidoso da 1,3e-3, así que el umbral está en 5e-4, a un fa
 lado. Con eso el sintético mejora igual y el tiempo queda en 1,00× la referencia. Es el valor
 por defecto del binario (`--denoise auto`), y `explain` muestra las motas de cada página.
 
-**`tessdata_fast`.** Sigue pendiente: hay que bajar el modelo, y se mide igual que los otros.
+**`tessdata_fast` en vez de `tessdata_best`.** Es un modelo de 2,2 MB contra 13,6 MB. En el
+sintético es 35 % más rápido y da el mismo texto en los escaneos limpios. En el fijo, cada
+página con OCR baja de 3,8 s a 2,3 s y el conjunto tarda 0,66× la referencia. El total es casi
+un empate (2.381 importes contra 2.366, el mismo léxico), pero 22 páginas empeoran y 41
+mejoran. Se pierden 37 importes en cuatro documentos, hasta 9 en una sola página. Por la regla
+de aceptación no entra por defecto: para vender datos, perder importes en páginas puntuales
+pesa más que ganarlos en otras. Queda como opción (`sh vendor/fetch-tessdata.sh fast` y
+`TESSDATA_PREFIX=vendor/tessdata_fast`) para lo interactivo, donde la latencia importa más que
+cada importe. Con la mezcla del fijo, eso bajaría el costo medio de una página de 1,2 s a 0,7 s.
 
 **Hojas giradas en dos lecturas en vez de tres.** La lectura derecha ya dice para qué lado
 corre el texto ([`experimentos/ocr-vertical.md`](experimentos/ocr-vertical.md)), así que la hoja
