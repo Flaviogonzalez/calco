@@ -405,6 +405,7 @@ dependencies = [
 name = "instant-layer"
 version = "0.2.0"
 dependencies = [
+ "flate2",
  "lopdf",
  "pdfium-render",
  "schemars",

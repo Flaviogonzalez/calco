@@ -68,4 +68,19 @@ mod tests {
         let angles: Vec<f32> = surface(&g).lines.iter().map(|l| l.angle).collect();
         assert_eq!(angles, [0.0, 90.0]);
     }
+
+    #[test]
+    fn a_rotated_word_goes_back_to_where_it_was_on_the_surface() {
+        for angle in [90.0, 180.0, 270.0] {
+            let mut g = Geometry::new(100.0, 100.0);
+            g.glyphs = vec![Glyph { angle, ..glyph("z", 50.0, 50.0) }];
+            let n = surface(&g);
+            let l = &n.lines[0];
+            let b = l.on_surface(&l.words[0].bbox);
+            let want = g.glyphs[0].bbox;
+            for (got, want) in [(b.x0, want.x0), (b.y0, want.y0), (b.x1, want.x1), (b.y1, want.y1)] {
+                assert!((got - want).abs() < 1e-3, "ángulo {angle}: {b:?}");
+            }
+        }
+    }
 }

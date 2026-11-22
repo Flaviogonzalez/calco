@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>instant-layer en vivo</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --muted: #667085; --line: #e3e6eb;
+  --keep: #3b6fe0; --ocr: #1f9d55; --replace: #e08a1e; --quarantine: #c2410c; --missing: #111827; --pending: #d9dde3;
+  --accent: #3b6fe0; --changed: #db2777;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1218; --panel: #171b23; --ink: #e6e9ef; --muted: #98a2b3; --line: #2a303b; --pending: #343a46; --missing: #f3f4f6; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+header h1 { font-size: 16px; margin: 0 8px 0 0; }
+.stat { color: var(--muted); }
+.stat b { color: var(--ink); font-variant-numeric: tabular-nums; }
+main { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.3fr); gap: 16px; padding: 16px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+input[type=text], textarea, select { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+input[type=text] { flex: 1; min-width: 160px; }
+textarea { width: 100%; min-height: 180px; font: 12px/1.4 ui-monospace, Consolas, monospace; }
+button { background: var(--accent); color: white; border: 0; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+.doc { padding: 8px 0; border-top: 1px solid var(--line); }
+.doc:first-child { border-top: 0; }
+.doc .name { font-weight: 600; overflow-wrap: anywhere; }
+.doc .meta { color: var(--muted); font-size: 12px; }
+.pages { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 4px; }
+.sq { width: 12px; height: 12px; border-radius: 2px; background: var(--pending); cursor: pointer; border: 0; padding: 0; }
+.sq.Keep { background: var(--keep); } .sq.Ocr { background: var(--ocr); } .sq.OcrReplace { background: var(--replace); }
+.sq.Quarantine { background: var(--quarantine); } .sq.missing { background: var(--missing); }
+.sq.changed { outline: 2px solid var(--changed); outline-offset: 1px; }
+.sq.selected { outline: 2px solid var(--ink); outline-offset: 1px; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; background: var(--c); }
+#overlay { max-width: 100%; border: 1px solid var(--line); border-radius: 4px; background: white; display: block; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+td, th { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
+th { color: var(--muted); font-weight: 500; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 600px) { .cols { grid-template-columns: 1fr; } }
+#log { font: 11px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); max-height: 220px; overflow: auto; white-space: pre-wrap; }
+.muted { color: var(--muted); }
+.changes div { font-size: 12px; padding: 2px 0; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>instant-layer</h1>
+  <span class="stat">workers <b id="s-workers">–</b></span>
+  <span class="stat">páginas <b id="s-done">0</b></span>
+  <span class="stat">ritmo <b id="s-rate">–</b> pág/s</span>
+  <span class="stat">cola interactiva <b id="s-qi">0</b></span>
+  <span class="stat">cola lote <b id="s-qb">0</b></span>
+  <span class="stat">interactivo p50/p95 <b id="s-lat">–</b></span>
+  <span class="stat">primera página p50 <b id="s-first">–</b></span>
+  <span class="stat" id="s-conn">conectando…</span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Enviar</h2>
+      <div class="row">
+        <input type="file" id="file" accept="application/pdf" multiple>
+        <select id="priority"><option value="interactive">interactivo</option><option value="batch">lote</option></select>
+        <button id="send">Subir</button>
+      </div>
+      <div class="row">
+        <input type="text" id="paths" placeholder="Lote del lado del servidor: carpetas o PDFs separados por coma">
+        <button class="secondary" id="batch">Encolar lote</button>
+      </div>
+    </section>
+    <section style="margin-top:16px">
+      <h2>Documentos</h2>
+      <div class="legend">
+        <span style="--c: var(--keep)">nativo</span><span style="--c: var(--ocr)">OCR suma</span><span style="--c: var(--replace)">OCR reemplaza</span>
+        <span style="--c: var(--quarantine)">cuarentena</span><span style="--c: var(--missing)">falta</span><span style="--c: var(--pending)">pendiente</span>
+      </div>
+      <div id="docs"><p class="muted">Todavía no hay documentos.</p></div>
+    </section>
+    <section style="margin-top:16px">
+      <h2>Laboratorio de política</h2>
+      <p class="muted" style="margin-top:0">Reevalúa la política con las señales ya medidas: qué páginas cambiarían de ruta, sin correr OCR.</p>
+      <textarea id="policy" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:8px"><button id="lab">Evaluar</button><button class="secondary" id="reset">Volver a la política en uso</button><span class="muted" id="lab-summary"></span></div>
+      <div class="changes" id="changes"></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2 id="page-title">Página</h2>
+      <p class="muted" id="page-hint">Elegí una página para ver sus palabras sobre la imagen (azul nativo, violeta reparado, verde OCR, rojo confianza menor a 0,6, amarillo imágenes) y su traza.</p>
+      <img id="overlay" alt="" hidden>
+      <div class="cols" style="margin-top:12px">
+        <div><h2>Traza</h2><table id="trace"></table></div>
+        <div><h2>Señales</h2><table id="signals"></table></div>
+      </div>
+    </section>
+    <section style="margin-top:16px">
+      <h2>Eventos</h2>
+      <div id="log"></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const docs = new Map();
+let selected = null, changed = new Set(), policyText = "";
+
+function routeClass(r) { return !r ? "" : r.startsWith("missing:") ? "missing" : r; }
+function fmtS(ms) { return ms == null ? "–" : (ms / 1000).toFixed(1) + " s"; }
+
+function renderDoc(d) {
+  let el = document.querySelector(`[data-doc="${d.id}"]`);
+  if (!el) {
+    const list = $("docs");
+    if (list.querySelector("p")) list.innerHTML = "";
+    el = document.createElement("div");
+    el.className = "doc"; el.dataset.doc = d.id;
+    list.prepend(el);
+  }
+  const lat = d.total_ms != null ? `terminó en ${fmtS(d.total_ms)}` : `${d.done}/${d.pages}`;
+  el.innerHTML = `<div class="name">${esc(d.name.split(/[\\/]/).pop())}</div>
+    <div class="meta">${esc(d.priority === "batch" ? "lote " + d.job : "interactivo")} · ${d.pages} páginas · ${lat}${d.first_page_ms != null ? " · primera " + fmtS(d.first_page_ms) : ""}</div>
+    <div class="pages">${d.routes.map((r, i) => `<button class="sq ${routeClass(r)} ${changed.has(d.id + ":" + i) ? "changed" : ""} ${selected && selected.id === d.id && selected.page === i ? "selected" : ""}" title="p${i + 1} ${esc(r || "pendiente")}" data-page="${i}"></button>`).join("")}</div>`;
+  el.querySelectorAll(".sq").forEach((b) => b.onclick = () => showPage(d.id, +b.dataset.page));
+}
+
+async function showPage(id, page) {
+  selected = { id, page };
+  renderDoc(docs.get(id));
+  const r = await fetch(`/api/docs/${id}/pages/${page}`).then((r) => r.json());
+  const d = docs.get(id);
+  $("page-title").textContent = `${d.name.split(/[\\/]/).pop()} · página ${page + 1}`;
+  if (!r.record) { $("page-hint").textContent = "Pendiente: todavía no terminó."; $("overlay").hidden = true; return; }
+  const rec = r.record;
+  $("page-hint").innerHTML = `Ruta <b>${esc(rec.action)}</b>${rec.rule ? " por la regla <b>" + esc(rec.rule) + "</b>" : ""} · ${esc(rec.outcome)} · ${rec.quality.words} palabras, ${rec.quality.amounts} importes, léxico ${(rec.quality.lexicon_ratio * 100).toFixed(0)}%${rec.quality.ocr_words ? ", confianza OCR " + rec.quality.ocr_confidence.toFixed(2) : ""}`;
+  const img = $("overlay");
+  img.hidden = false;
+  img.src = `/api/docs/${id}/pages/${page}/overlay.png?dpi=80&t=${Date.now()}`;
+  $("trace").innerHTML = "<tr><th>quién</th><th>acepta</th><th>nota</th></tr>" + (r.surface?.trace || []).map((s) => `<tr><td>${esc(s.by)}</td><td>${s.accepted ? "sí" : "no"}</td><td>${esc(s.note)}</td></tr>`).join("");
+  $("signals").innerHTML = Object.entries(rec.signals).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${Number.isInteger(v) ? v : v.toFixed(3)}</td></tr>`).join("");
+}
+
+function log(line) {
+  const el = $("log");
+  el.textContent = line + "\n" + el.textContent.split("\n").slice(0, 60).join("\n");
+}
+
+function applyStats(s) {
+  $("s-workers").textContent = s.workers;
+  $("s-done").textContent = s.pages_done;
+  $("s-rate").textContent = s.pages_per_s_last_minute.toFixed(2);
+  $("s-qi").textContent = s.queue_interactive;
+  $("s-qb").textContent = s.queue_batch;
+  $("s-lat").textContent = s.interactive_latency.count ? `${fmtS(s.interactive_latency.p50_ms)} / ${fmtS(s.interactive_latency.p95_ms)}` : "–";
+  $("s-first").textContent = s.interactive_first_page.count ? fmtS(s.interactive_first_page.p50_ms) : "–";
+}
+
+async function refreshDoc(id) {
+  const r = await fetch(`/api/docs/${id}`).then((r) => r.json());
+  docs.set(id, r.doc); renderDoc(r.doc);
+}
+
+function connect() {
+  const es = new EventSource("/events");
+  es.onopen = () => { $("s-conn").textContent = "en vivo"; };
+  es.onerror = () => { $("s-conn").textContent = "reconectando…"; };
+  es.onmessage = (m) => {
+    const v = JSON.parse(m.data);
+    if (v.type === "hello") applyStats(v.stats);
+    else if (v.type === "doc") { docs.set(v.doc.id, v.doc); renderDoc(v.doc); }
+    else if (v.type === "page") {
+      const d = docs.get(v.doc);
+      if (d) { d.routes[v.page] = v.route; d.done += 1; renderDoc(d); }
+      log(`${v.doc} p${v.page + 1} → ${v.route}${v.rule ? " (" + v.rule + ")" : ""} en ${Math.round(v.ms)} ms · worker ${v.worker}`);
+      if (selected && selected.id === v.doc && selected.page === v.page) showPage(v.doc, v.page);
+    } else if (v.type === "done") refreshDoc(v.doc);
+    else if (v.type === "stage" && ["ocr", "render", "open"].includes(v.event.stage)) {
+      log(`  ${v.event.stage} ${v.event.surface === 4294967295 ? "" : "p" + (v.event.surface + 1)} ${Math.round(v.event.ms)} ms ${v.event.note}`);
+    }
+  };
+}
+
+async function loadAll() {
+  const list = await fetch("/api/docs").then((r) => r.json());
+  list.forEach((d) => { docs.set(d.id, d); renderDoc(d); });
+  policyText = await fetch("/api/policy").then((r) => r.text());
+  $("policy").value = policyText;
+}
+
+$("send").onclick = async () => {
+  for (const f of $("file").files) {
+    const r = await fetch(`/api/docs?stream=0&priority=${$("priority").value}&name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+    const v = await r.json();
+    if (v.error) log("error: " + v.error);
+  }
+};
+$("batch").onclick = async () => {
+  const paths = $("paths").value.split(",").map((s) => s.trim()).filter(Boolean);
+  const v = await fetch("/api/batch", { method: "POST", body: JSON.stringify({ paths }) }).then((r) => r.json());
+  log(v.error ? "error: " + v.error : `${v.job}: ${v.queued} documentos encolados${v.skipped.length ? ", " + v.skipped.length + " salteados" : ""}`);
+};
+$("lab").onclick = async () => {
+  const r = await fetch("/api/lab", { method: "POST", body: $("policy").value });
+  const v = await r.json();
+  if (v.error) { $("lab-summary").textContent = v.error; return; }
+  changed = new Set(v.changes.map((c) => c.id + ":" + c.change.surface));
+  const acts = v.changes.filter((c) => c.change.from !== c.change.to).length;
+  $("lab-summary").textContent = `de ${v.pages} páginas, ${acts} cambiarían de acción y ${v.changes.length - acts} solo de regla`;
+  $("changes").innerHTML = v.changes.slice(0, 200).map((c) => `<div data-id="${c.id}" data-page="${c.change.surface}">${esc(c.change.doc.split(/[\\/]/).pop())} p${c.change.surface + 1}: ${esc(c.change.from)}${c.change.from_rule ? " (" + esc(c.change.from_rule) + ")" : ""} → <b>${esc(c.change.to)}</b>${c.change.to_rule ? " (" + esc(c.change.to_rule) + ")" : ""}</div>`).join("");
+  $("changes").querySelectorAll("div").forEach((el) => el.onclick = () => showPage(el.dataset.id, +el.dataset.page));
+  docs.forEach(renderDoc);
+};
+$("reset").onclick = () => { $("policy").value = policyText; changed = new Set(); $("changes").innerHTML = ""; $("lab-summary").textContent = ""; docs.forEach(renderDoc); };
+
+setInterval(() => fetch("/api/stats").then((r) => r.json()).then(applyStats).catch(() => {}), 2000);
+loadAll().then(connect);
+</script>
+</body>
+</html>

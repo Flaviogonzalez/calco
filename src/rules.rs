@@ -108,12 +108,24 @@ impl Policy {
     /// La acción de la primera regla que se cumple y el paso de la traza con las señales que
     /// se miraron. Una señal que no está no cumple ninguna condición.
     pub fn decide(&self, signals: &BTreeMap<String, f64>) -> (Action, Step) {
-        let hit = self.rules.iter().find(|r| r.when.iter().all(|Cond(s, op, v)| signals.get(s).is_some_and(|x| op.holds(*x, *v))));
+        let hit = self.rule(signals);
         let (action, note) = match hit {
             Some(r) => (r.then, format!("{} → {:?}", r.name, r.then)),
             None => (Action::Keep, "ninguna regla".to_string()),
         };
         (action, Step::new("policy").measures(signals.clone()).note(note))
+    }
+}
+
+impl Policy {
+    /// La primera regla que se cumple, si alguna.
+    pub fn rule(&self, signals: &BTreeMap<String, f64>) -> Option<&Rule> {
+        self.rules.iter().find(|r| r.when.iter().all(|Cond(s, op, v)| signals.get(s).is_some_and(|x| op.holds(*x, *v))))
+    }
+
+    /// La acción y el nombre de la regla (vacío si ninguna se cumple).
+    pub fn route(&self, signals: &BTreeMap<String, f64>) -> (Action, String) {
+        self.rule(signals).map_or((Action::Keep, String::new()), |r| (r.then, r.name.clone()))
     }
 }
 

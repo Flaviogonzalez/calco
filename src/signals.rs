@@ -4,7 +4,7 @@
 //! No usan el idioma. La señal que depende del corpus (cuántas palabras conoce un léxico) está
 //! en [`crate::lexicon`], porque el léxico lo pone quien usa la librería.
 
-use crate::ir::{Geometry, RenderMode};
+use crate::ir::{Geometry, Normal, RenderMode};
 use crate::normalize;
 use std::collections::BTreeMap;
 
@@ -49,13 +49,19 @@ pub fn letter_word(w: &str) -> Option<String> {
     (t.chars().count() >= 3 && t.chars().any(char::is_alphabetic)).then_some(t)
 }
 
+/// Las señales de una geometría. Normaliza para contar palabras: si el flujo ya tiene la
+/// superficie normalizada, [`measure_with`] evita hacerlo dos veces.
 pub fn measure(g: &Geometry) -> Signals {
+    measure_with(g, &normalize::surface(g))
+}
+
+/// Las señales de una geometría con su superficie normalizada `n` (la de esa misma geometría).
+pub fn measure_with(g: &Geometry, n: &Normal) -> Signals {
     let visible: Vec<_> = g.glyphs.iter().filter(|x| !x.text.trim().is_empty()).collect();
     let glyphs = visible.len();
     let text_objects = g.text_objects as usize;
     let area = (g.width * g.height) as f64;
     let covered: f64 = g.images.iter().map(|i| i.bbox.area() as f64).sum();
-    let n = normalize::surface(g);
     let words: Vec<&str> = n.words().map(|w| w.text.as_str()).collect();
     Signals {
         glyphs,

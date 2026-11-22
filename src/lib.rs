@@ -21,25 +21,34 @@
 //!
 //! - **Herramientas** (siempre): [`ir`] (los contratos), [`normalize`] (glifos → palabras →
 //!   líneas), [`signals`] (medidas que no deciden), [`lexicon`] (un recurso que pone el
-//!   corpus), [`image`].
+//!   corpus), [`image`], [`events`] (cuánto tardó cada etapa, aparte del documento).
 //! - **Formatos y motores** (features): [`pdf`], [`tesseract`], [`zip`].
 //! - **Comodidades** (feature `helpers`): paralelismo y recorrido de páginas.
-//! - **Política declarativa** (feature `cli`): reglas en JSON y el binario `instant-layer`.
+//! - **Depuración visual** (feature `debug`): superficies con sus palabras encima, en PNG.
+//! - **Política declarativa** (feature `cli`): reglas en JSON, el [`runner`] que las aplica y el
+//!   binario `instant-layer` (run, explain, bench, serve).
 //!
 //! Lo que no hay acá: umbrales de un corpus, léxicos, ni reglas de negocio.
 
+#[cfg(feature = "cli")]
+pub mod bench;
+pub mod events;
 pub mod image;
 pub mod ir;
 pub mod lexicon;
 pub mod normalize;
 pub mod signals;
 
+#[cfg(feature = "debug")]
+pub mod debug;
 #[cfg(feature = "helpers")]
 pub mod helpers;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 #[cfg(feature = "cli")]
 pub mod rules;
+#[cfg(feature = "cli")]
+pub mod runner;
 #[cfg(feature = "tesseract")]
 pub mod tesseract;
 #[cfg(feature = "zip")]

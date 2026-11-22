@@ -23,3 +23,7 @@ Thumbs.db
 
 # Copia manual de la v3, anterior al repo
 .v3-backup/
+
+# Benchmark: el conjunto sintético se regenera con `bench synth` y las corridas son salida.
+# Los datos medidos sobre un corpus viven con el corpus (../cnv/bench).
+/bench/

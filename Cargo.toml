@@ -15,8 +15,11 @@ tesseract = ["dep:sha2"]
 zip = ["dep:zip"]
 # Paralelismo y recorrido de páginas: comodidades, nunca decisiones.
 helpers = []
-# Política declarativa (reglas en JSON) y el binario.
-cli = ["helpers", "pdf", "tesseract", "zip", "dep:serde_yaml_ng"]
+# Depuración visual: superficies con sus palabras encima, en PNG.
+debug = ["dep:flate2"]
+# Política declarativa (reglas en JSON), el runner que la aplica, el benchmark, el visor y el
+# servidor: el binario.
+cli = ["helpers", "pdf", "tesseract", "zip", "debug", "dep:serde_yaml_ng"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -27,13 +30,14 @@ lopdf = { version = "0.45", default-features = false, optional = true }
 sha2 = { version = "0.11", optional = true }
 zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 serde_yaml_ng = { version = "0.10", optional = true }
+flate2 = { version = "1", optional = true }
 
 [dev-dependencies]
 zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [[bin]]
 name = "instant-layer"
-path = "src/bin/instant-layer.rs"
+path = "src/bin/instant-layer/main.rs"
 required-features = ["cli"]
 
 [[example]]

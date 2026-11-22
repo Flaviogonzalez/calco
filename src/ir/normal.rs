@@ -54,6 +54,23 @@ pub struct Word {
     pub confidence: f32,
 }
 
+impl Line {
+    /// Una caja de esta línea (la suya o la de una de sus palabras) llevada del marco de lectura
+    /// a la superficie, para dibujarla o compararla con la página. Con `angle` 0 es la misma.
+    pub fn on_surface(&self, b: &BBox) -> BBox {
+        if self.angle == 0.0 {
+            return *b;
+        }
+        let (s, c) = self.angle.to_radians().sin_cos();
+        let rot = |(x, y): (f32, f32)| (x * c - y * s, x * s + y * c);
+        let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)].map(rot);
+        let (xs, ys) = (corners.map(|p| p.0), corners.map(|p| p.1));
+        let min = |v: [f32; 4]| v.into_iter().fold(f32::MAX, f32::min);
+        let max = |v: [f32; 4]| v.into_iter().fold(f32::MIN, f32::max);
+        BBox { x0: min(xs), y0: min(ys), x1: max(xs), y1: max(ys) }
+    }
+}
+
 impl Normal {
     /// El texto de la superficie, una línea por renglón y las palabras separadas por un espacio.
     pub fn text(&self) -> String {

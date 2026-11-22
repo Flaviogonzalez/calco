@@ -12,3 +12,8 @@ La muestra común son 62 PDFs del corpus CNV (uno de cada seis CUIT, del lote or
 engine --store <store> --jobs 8 run <carpeta-muestra> > ready.jsonl
 cargo run --release -p lab --example <nombre> -- <store> ready.jsonl
 ```
+
+Desde el rework del 2026-11-22 el arnés `lab` quedó en el tag `pre-rework`, y los experimentos
+nuevos se miden con `instant-layer bench` contra los conjuntos de [`../benchmark.md`](../benchmark.md):
+el sintético con verdad y el fijo del corpus, con `bench compare` como juez. El primero de esa
+etapa es [`ocr-vertical.md`](ocr-vertical.md).

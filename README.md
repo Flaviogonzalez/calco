@@ -85,6 +85,51 @@ Por eso `pdf::Doc` abre el documento una sola vez detrás de un lock, y lo únic
 paralelo es lo que viene después, como el OCR. El modelo `tessdata_best` satura los núcleos
 físicos, así que `helpers::default_jobs` usa la mitad de los lógicos.
 
+## Medir, depurar y servir
+
+Los tiempos no entran al `Document`, porque el `Document` tiene que dar lo mismo en cada
+corrida. Viajan aparte, como eventos (`events::Event`: documento, superficie, etapa, ms), hacia
+el `Sink` que elija quien llama: descartarlos, juntarlos en memoria o escribirlos como JSONL
+con `--events`.
+
+`instant-layer bench` responde dos preguntas: si la lectura empeoró y cuánto cuesta leer.
+
+```sh
+instant-layer bench synth bench/sintetico            # PDFs generados con su verdad
+instant-layer bench run bench/sintetico --policy examples/cnv/policy.json --out base.json
+instant-layer bench run ../cnv/bench/cnv-fijo.txt --policy examples/cnv/policy.json --out fijo.json
+instant-layer bench compare base.json nuevo.json     # falla si algo empeoró
+instant-layer bench sample ../cnv/corpus --n 15 --exclude ../cnv/bench/cnv-fijo.txt --out fresca.txt
+instant-layer bench scaling ../cnv/bench/cnv-fijo.txt --policy examples/cnv/policy.json --threads 1,2,4 --procs 1,2,4
+instant-layer bench model fijo.json --scaling scaling.json --out modelo.json
+```
+
+El conjunto sintético tiene la verdad, así que mide error por carácter e importes encontrados.
+El conjunto fijo (`../cnv/bench/cnv-fijo.txt`, 15 PDFs del corpus real) no tiene verdad, pero sirve
+para la regresión: cada página guarda su ruta y un hash de su texto, y `compare` dice qué
+páginas cambiaron y si mejoraron o empeoraron por léxico, importes y páginas perdidas. El
+modelo de capacidad parte del costo por página de cada ruta y de la curva de escalado, y da
+páginas por hora para lotes (según núcleos y la mezcla de OCR) y latencia p50/p95 para pedidos
+interactivos (según la cantidad de workers). Lo que se mide sobre un corpus (sus manifiestos,
+sus corridas de referencia, las imágenes de `explain`) vive con el corpus, en `../cnv/bench`, y
+acá queda solo el código. Lo que se aprendió está en [`docs/benchmark.md`](docs/benchmark.md).
+
+Para depurar una página, `instant-layer explain <pdf> --page N --out dir/` devuelve un JSON
+con la ruta, la regla, las señales, la traza y los tiempos, y escribe un PNG con cada palabra
+pintada según de dónde salió: azul lo nativo, violeta lo reparado, verde el OCR y rojo el OCR
+dudoso. Está pensado para que un agente lo lea y para que una persona lo mire.
+
+`instant-layer serve --workers K` levanta un servidor con K procesos worker (uno por núcleo
+físico, porque pdfium no escala con hilos). Tiene dos colas: la interactiva, que siempre pasa
+primero y devuelve las páginas a medida que salen (`POST /api/docs`, como eventos SSE), con la
+primera página de cada pedido adelante de todo; y la de lotes, que reparte en ronda entre
+trabajos (`POST /api/batch`). En `/` hay un visor que muestra cada
+página con su ruta, su imagen anotada, su traza y un laboratorio de política: se edita el JSON
+de reglas y se ve qué páginas cambiarían de ruta, usando las señales ya medidas y sin volver a
+leer nada. `instant-layer lab <reporte.json> --policy otra.json` hace lo mismo en la terminal.
+`instant-layer loadtest` manda pedidos concurrentes al servidor y, con `--report` y
+`--scaling`, predice cuánto tendría que tardar esa carga: con 4 workers acertó a menos del 1 %.
+
 ## Historia
 
 Hasta el 2026-11-22 esto era un workspace de crates con router, store por contenido, linaje y

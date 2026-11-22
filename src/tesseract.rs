@@ -18,6 +18,21 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// Cuándo pasar el filtro de mediana antes de leer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Denoise {
+    Off,
+    Always,
+    /// Solo si la imagen tiene más motas que [`SPECKLE`].
+    Auto,
+}
+
+/// Motas por píxel ([`Gray::speckle`]) a partir de las cuales [`Denoise::Auto`] filtra. Las
+/// primeras páginas escaneadas del conjunto fijo del corpus CNV dan como mucho 1e-5, y un
+/// escaneo a 100 dpi con 3 % de sal y pimienta da 1,3e-3: el umbral queda a un factor de 50 de
+/// cada lado.
+pub const SPECKLE: f64 = 0.0005;
+
 /// Dónde está el motor y con qué modelo corre. Se descubre una vez y se comparte entre hilos.
 #[derive(Debug, Clone)]
 pub struct Tesseract {
@@ -27,6 +42,10 @@ pub struct Tesseract {
     osd: Option<PathBuf>,
     lang: String,
     dpi: u32,
+    /// Filtro de mediana 3×3 antes de leer (ver [`Tesseract::with_denoise`]).
+    denoise: Denoise,
+    version: String,
+    digest: String,
     model: String,
 }
 
@@ -92,8 +111,35 @@ impl Tesseract {
         let digest: String = Sha256::digest(&model_bytes).iter().take(6).map(|b| format!("{b:02x}")).collect();
         let dpi = 300;
         let osd = [tessdata.clone(), beside_exe].into_iter().find(|d| d.join("osd.traineddata").exists());
-        let model = format!("tesseract {version} {lang}.traineddata@{digest} {dpi}dpi gris{}", if osd.is_some() { " +osd-guarda+salteo" } else { "" });
-        Ok(Tesseract { exe, tessdata, osd, lang: lang.into(), dpi, model })
+        let mut t = Tesseract { exe, tessdata, osd, lang: lang.into(), dpi, denoise: Denoise::Off, version, digest, model: String::new() };
+        t.describe();
+        Ok(t)
+    }
+
+    /// Otra resolución de render (300 por defecto). Menos dpi es más rápido; el benchmark dice
+    /// cuánto se pierde.
+    pub fn with_dpi(mut self, dpi: u32) -> Self {
+        self.dpi = dpi.clamp(72, 600);
+        self.describe();
+        self
+    }
+
+    /// Filtro de mediana 3×3 sobre la imagen antes de leerla: limpia el ruido de sal y pimienta
+    /// de un escaneo malo, a costa de afinar trazos muy finos. Con [`Denoise::Auto`] se filtra
+    /// solo la imagen que tiene puntos sueltos ([`Gray::speckle`]).
+    pub fn with_denoise(mut self, mode: Denoise) -> Self {
+        self.denoise = mode;
+        self.describe();
+        self
+    }
+
+    fn describe(&mut self) {
+        let (version, lang, digest, dpi) = (&self.version, &self.lang, &self.digest, self.dpi);
+        self.model = format!("tesseract {version} {lang}.traineddata@{digest} {dpi}dpi gris{}{}", match self.denoise {
+            Denoise::Off => "",
+            Denoise::Always => " +mediana",
+            Denoise::Auto => " +mediana-si-hay-motas",
+        }, if self.osd.is_some() { " +osd-guarda+salteo" } else { "" });
     }
 
     /// Motor, modelo con su hash y configuración: lo que va a la traza.
@@ -109,7 +155,13 @@ impl Tesseract {
     /// Las palabras de la imagen leída tal cual, con sus cajas en puntos y sin los artefactos
     /// conocidos de Tesseract.
     pub fn read(&self, image: &Gray) -> Result<Vec<Glyph>, String> {
-        Ok(clean(words_from_tsv(&self.recognize(image)?, self.dpi)))
+        let filter = match self.denoise {
+            Denoise::Off => false,
+            Denoise::Always => true,
+            Denoise::Auto => image.speckle() > SPECKLE,
+        };
+        let tsv = if filter { self.recognize(&image.median3())? } else { self.recognize(image)? };
+        Ok(clean(words_from_tsv(&tsv, self.dpi)))
     }
 
     /// Como [`read`](Self::read), pero si la hoja está girada la lee derecha y devuelve las
@@ -125,20 +177,27 @@ impl Tesseract {
     pub fn read_oriented(&self, image: &Gray) -> Result<Reading, String> {
         let upright = self.read(image)?;
         let upright_score = confident_chars(&upright);
-        if credible(&upright) {
+        // Tesseract lee solo los renglones verticales de una hoja girada, pero devuelve las
+        // palabras como columnas sin ángulo: parece creíble y no lo es. Si la mayoría de las
+        // palabras son verticales, se prueban los dos cuartos de vuelta y se ignora la lectura
+        // derecha (ver `docs/experimentos/ocr-vertical.md`).
+        let vertical = mostly_vertical(&upright);
+        if credible(&upright) && !vertical {
             return Ok(Reading { words: upright, turned: 0, confident_chars: upright_score });
         }
-        let q = match self.orientation(image) {
-            None | Some(0) => return Ok(Reading { words: upright, turned: 0, confident_chars: upright_score }),
-            Some(q) => q,
+        let candidates = if vertical {
+            vec![1, 3]
+        } else {
+            match self.orientation(image) {
+                None | Some(0) => return Ok(Reading { words: upright, turned: 0, confident_chars: upright_score }),
+                // Cuando pide un cuarto de vuelta, también se prueba cabeza abajo.
+                Some(q) if q % 2 == 1 => vec![q, 2],
+                Some(q) => vec![q],
+            }
         };
         let k = 72.0 / self.dpi as f32;
         let (w, h) = (image.width as f32 * k, image.height as f32 * k);
-        let mut best = (upright_score, 0, upright);
-        let mut candidates = vec![q];
-        if q % 2 == 1 {
-            candidates.push(2);
-        }
+        let mut best = if vertical { (f32::MIN, 0, upright) } else { (upright_score, 0, upright) };
         for c in candidates {
             let words = self.read(&image.rotate(c))?;
             let score = confident_chars(&words);
@@ -230,6 +289,13 @@ fn credible(words: &[Glyph]) -> bool {
     let all: f32 = words.iter().map(|g| g.text.chars().filter(|c| c.is_alphanumeric()).count() as f32).sum();
     let sure = confident_chars(words);
     sure >= CREDIBLE_CHARS && sure >= CREDIBLE_SHARE * all
+}
+
+/// La mayoría de las palabras de tres caracteres o más son más altas que anchas: los renglones
+/// van de arriba abajo o de abajo arriba.
+fn mostly_vertical(words: &[Glyph]) -> bool {
+    let long: Vec<&Glyph> = words.iter().filter(|g| g.text.chars().count() >= 3).collect();
+    long.len() >= 5 && long.iter().filter(|g| g.bbox.height() > g.bbox.width()).count() * 2 > long.len()
 }
 
 fn confident_chars(words: &[Glyph]) -> f32 {
@@ -362,6 +428,15 @@ mod tests {
         assert!(credible(&many), "240 confiables y todos seguros");
         let mixed: Vec<Glyph> = many.iter().cloned().chain((0..30).map(|_| w[1].clone())).collect();
         assert!(!credible(&mixed), "demasiado texto dudoso");
+    }
+
+    #[test]
+    fn vertical_words_mean_a_turned_page() {
+        let w = words_from_tsv(TSV, 300).remove(0);
+        let turned = |g: &Glyph| Glyph { bbox: BBox { x0: g.bbox.x0, y0: g.bbox.y0, x1: g.bbox.x0 + 10.0, y1: g.bbox.y0 + 60.0 }, ..g.clone() };
+        assert!(!mostly_vertical(&vec![w.clone(); 6]));
+        assert!(mostly_vertical(&vec![turned(&w); 6]));
+        assert!(!mostly_vertical(&vec![turned(&w); 3]), "pocas palabras no alcanzan");
     }
 
     #[test]
