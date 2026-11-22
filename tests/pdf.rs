@@ -1,4 +1,4 @@
-//! La librería contra PDFs reales: fixtures armados a mano y, si el corpus de cnv-etl está al
+//! La librería contra PDFs reales: fixtures armados a mano y, si el corpus (`../corpus`, en `GitHub/cnv/`) está al
 //! lado de este repo, páginas del corpus.
 
 #![cfg(feature = "pdf")]
@@ -16,7 +16,7 @@ fn pdfium() -> &'static Pdfium {
 }
 
 fn corpus(rel: &str) -> Option<Vec<u8>> {
-    let p: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../cnv-etl/pdfs").join(rel);
+    let p: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../corpus").join(rel);
     std::fs::read(p).map_err(|_| eprintln!("corpus no disponible, se saltea")).ok()
 }
 
