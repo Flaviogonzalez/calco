@@ -1,28 +1,46 @@
-[workspace]
-resolver = "3"
-members = ["crates/*"]
-# Código descartable con sus propias dependencias (pdfium-render, lopdf).
-exclude = ["spike"]
-
-[workspace.package]
-version = "0.1.0"
+[package]
+name = "instant-layer"
+description = "Herramientas para llevar documentos a glifos confiables: extracción, señales, reparación, OCR y normalización. Sin política: el flujo decide."
+version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
-[workspace.dependencies]
-ir = { path = "crates/ir" }
-store = { path = "crates/store" }
-broker = { path = "crates/broker" }
-router = { path = "crates/router" }
-adapter-pdf = { path = "crates/adapter-pdf" }
-adapter-zip = { path = "crates/adapter-zip" }
-normalize = { path = "crates/normalize" }
+[features]
+# El pack: lo que hace falta para leer PDFs con OCR y los helpers para recorrerlos.
+default = ["pdf", "tesseract", "helpers"]
+# pdfium (vendor/pdfium o $PDFIUM_LIB_DIR) y lopdf para lo que pdfium no expone.
+pdf = ["dep:pdfium-render", "dep:lopdf"]
+# Tesseract como proceso externo (instalado aparte).
+tesseract = ["dep:sha2"]
+zip = ["dep:zip"]
+# Paralelismo y recorrido de páginas: comodidades, nunca decisiones.
+helpers = []
+# Política declarativa (reglas en JSON) y el binario.
+cli = ["helpers", "pdf", "tesseract", "zip", "dep:serde_yaml_ng"]
+
+[dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.11"
 schemars = "1"
+pdfium-render = { version = "0.9.4", default-features = false, features = ["pdfium_latest", "thread_safe"], optional = true }
+lopdf = { version = "0.45", default-features = false, optional = true }
+sha2 = { version = "0.11", optional = true }
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+serde_yaml_ng = { version = "0.10", optional = true }
 
-[workspace.lints.clippy]
-# Unresolved pesa ~160 bytes y viaja en Vec<Result<_, Unresolved>>, fuera de caminos
-# calientes; boxearlo solo agregaría ruido en cada etapa.
+[dev-dependencies]
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[[bin]]
+name = "instant-layer"
+path = "src/bin/instant-layer.rs"
+required-features = ["cli"]
+
+[[example]]
+name = "cnv"
+path = "examples/cnv/main.rs"
+required-features = ["pdf", "tesseract", "helpers"]
+
+[lints.clippy]
+# Failure viaja en Vec<Result<_, Failure>>, fuera de caminos calientes.
 result_large_err = "allow"

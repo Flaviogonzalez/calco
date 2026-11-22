@@ -1,0 +1,471 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Document",
+  "type": "object",
+  "properties": {
+    "info": {
+      "$ref": "#/$defs/Info"
+    },
+    "surfaces": {
+      "description": "En el orden del documento, una por superficie (hoja).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Surface"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "version",
+    "info",
+    "surfaces"
+  ],
+  "$defs": {
+    "BBox": {
+      "type": "object",
+      "properties": {
+        "x0": {
+          "type": "number",
+          "format": "float"
+        },
+        "x1": {
+          "type": "number",
+          "format": "float"
+        },
+        "y0": {
+          "type": "number",
+          "format": "float"
+        },
+        "y1": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ]
+    },
+    "Fill": {
+      "description": "Rectángulo relleno que no es fino: sombreado de filas, recuadros, máscaras blancas que\ntapan contenido. Los que cubren casi toda la página (fondos) no se incluyen.",
+      "type": "object",
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "color": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        }
+      },
+      "required": [
+        "bbox",
+        "color"
+      ]
+    },
+    "ImageBox": {
+      "description": "Dónde hay una imagen. Los píxeles no viajan: quien los necesite renderiza la superficie.",
+      "type": "object",
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        }
+      },
+      "required": [
+        "bbox"
+      ]
+    },
+    "Info": {
+      "description": "Propiedades que el archivo declara de sí mismo, tal como vienen; cadena vacía si no está.\nQuien las consuma decide si le sirven: un título como \"Microsoft Word - balance.docx\" no\nes un título.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "created": {
+          "description": "ISO 8601 (`2026-08-31`) si se pudo leer; si no, tal como viene.",
+          "type": "string"
+        },
+        "keywords": {
+          "type": "string"
+        },
+        "producers": {
+          "description": "Las herramientas que produjeron el archivo, de la más vieja a la más nueva (historial\nXMP, Creator, Producer). Es una etiqueta para agrupar, no para decidir.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subject": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "author",
+        "subject",
+        "keywords",
+        "created",
+        "producers"
+      ]
+    },
+    "Line": {
+      "type": "object",
+      "properties": {
+        "angle": {
+          "description": "Grados en sentido horario, como en `Glyph::angle`: 0, 90, 180 o 270 en la práctica.",
+          "type": "number",
+          "format": "float"
+        },
+        "baseline": {
+          "type": "number",
+          "format": "float"
+        },
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "words": {
+          "description": "De izquierda a derecha en el marco de lectura.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Word"
+          }
+        }
+      },
+      "required": [
+        "angle",
+        "baseline",
+        "bbox",
+        "words"
+      ]
+    },
+    "LinkBox": {
+      "description": "Una zona que lleva a una URL (una anotación de vínculo).",
+      "type": "object",
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bbox",
+        "uri"
+      ]
+    },
+    "Normal": {
+      "type": "object",
+      "properties": {
+        "fills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Fill"
+          }
+        },
+        "height": {
+          "type": "number",
+          "format": "float"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImageBox"
+          }
+        },
+        "lines": {
+          "description": "De arriba hacia abajo dentro de cada ángulo; los ángulos, de menor a mayor.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Line"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LinkBox"
+          }
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          }
+        },
+        "width": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "lines",
+        "strokes",
+        "fills",
+        "images",
+        "links"
+      ]
+    },
+    "Outcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "drawn"
+            },
+            "normal": {
+              "$ref": "#/$defs/Normal"
+            }
+          },
+          "required": [
+            "kind",
+            "normal"
+          ]
+        },
+        {
+          "description": "No se pudo dibujar, o el flujo decidió no confiar en ella.",
+          "type": "object",
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "missing"
+            },
+            "reason": {
+              "$ref": "#/$defs/Reason"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "detail"
+          ]
+        }
+      ]
+    },
+    "Reason": {
+      "description": "Motivos tipados de por qué algo no se pudo leer.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "encrypted",
+            "page_corrupt"
+          ]
+        },
+        {
+          "description": "Ningún formato conocido.",
+          "type": "string",
+          "const": "unrecognized"
+        },
+        {
+          "description": "Formato reconocido que la librería no lee (un `docx` empaquetado como zip).",
+          "type": "string",
+          "const": "unsupported"
+        },
+        {
+          "description": "El archivo está roto (tabla de referencias, estructura).",
+          "type": "string",
+          "const": "broken_file"
+        },
+        {
+          "description": "Una estrategia falló al correr (el OCR no respondió).",
+          "type": "string",
+          "const": "strategy_failed"
+        },
+        {
+          "description": "El flujo decidió no confiar en la superficie.",
+          "type": "string",
+          "const": "quarantined"
+        }
+      ]
+    },
+    "Source": {
+      "description": "De dónde salió el texto de un glifo.",
+      "oneOf": [
+        {
+          "description": "La capa de texto del archivo, tal como la entrega.",
+          "type": "string",
+          "const": "native"
+        },
+        {
+          "description": "La capa de texto del archivo, corregida por una estrategia (por ejemplo, índices de\nglifo decodificados). La traza dice cuál.",
+          "type": "string",
+          "const": "repaired"
+        },
+        {
+          "description": "Lo leyó un modelo (OCR).",
+          "type": "string",
+          "const": "ocr"
+        }
+      ]
+    },
+    "Step": {
+      "description": "Un paso de la traza. Todos tienen la misma forma: quién (con versión o modelo), si aceptó\nsu resultado, qué midió y una nota legible.",
+      "type": "object",
+      "properties": {
+        "accepted": {
+          "type": "boolean"
+        },
+        "by": {
+          "description": "`signals`, `policy`, `gid-mac`, `tesseract 5.4.0 spa.traineddata@…`, etc.",
+          "type": "string"
+        },
+        "measures": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "accepted",
+        "measures",
+        "note"
+      ]
+    },
+    "Stroke": {
+      "description": "Trazo o rectángulo fino: rayas de totales, bordes de celda.",
+      "type": "object",
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "color": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "filled": {
+          "description": "Word dibuja los bordes como rectángulos rellenos; otros generadores los trazan.",
+          "type": "boolean"
+        },
+        "horizontal": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bbox",
+        "horizontal",
+        "filled",
+        "color"
+      ]
+    },
+    "Surface": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome"
+        },
+        "trace": {
+          "description": "Lo que pasó, en orden: medidas, decisiones y estrategias.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "required": [
+        "index",
+        "outcome",
+        "trace"
+      ]
+    },
+    "Word": {
+      "type": "object",
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "color": {
+          "description": "`[r, g, b]`.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "confidence": {
+          "description": "La menor de sus glifos, en [0, 1].",
+          "type": "number",
+          "format": "float"
+        },
+        "font": {
+          "description": "La familia: `ABCDEF+TimesNewRomanPS-BoldMT` → `TimesNewRoman`.",
+          "type": "string"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "size": {
+          "description": "El tamaño dominante de sus glifos, en puntos.",
+          "type": "number",
+          "format": "float"
+        },
+        "source": {
+          "description": "La procedencia menos confiable de sus glifos: OCR antes que reparado, reparado antes\nque nativo.",
+          "$ref": "#/$defs/Source"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "bbox",
+        "size",
+        "font",
+        "bold",
+        "italic",
+        "color",
+        "source",
+        "confidence"
+      ]
+    }
+  }
+}

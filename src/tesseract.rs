@@ -1,0 +1,401 @@
+//! OCR con Tesseract como proceso externo. Entra una imagen en grises ([`Gray`]) y salen
+//! palabras: no le importa de qué formato salió la imagen.
+//!
+//! Cada palabra reconocida es un [`Glyph`] cuyo texto es la palabra entera: es la unidad mínima
+//! con posición conocida, y repartir la caja entre letras sería inventar. Lleva
+//! [`Source::Ocr`] y la confianza del modelo.
+//!
+//! Lo que es de Tesseract queda acá: cómo encontrar la orientación de una hoja girada sin
+//! creerle ciegamente al OSD, y qué artefactos inventa al leer (las `|` de los bordes de tabla,
+//! las letras que lee en una corrida de puntos guía). Qué páginas leer y si sumar o reemplazar
+//! el texto nativo es decisión de la política.
+
+use crate::image::Gray;
+use crate::ir::{BBox, BLACK, Geometry, Glyph, RenderMode, Source, Step};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// Dónde está el motor y con qué modelo corre. Se descubre una vez y se comparte entre hilos.
+#[derive(Debug, Clone)]
+pub struct Tesseract {
+    exe: PathBuf,
+    tessdata: PathBuf,
+    /// Dónde está `osd.traineddata`, si está: sin él no se detecta la orientación.
+    osd: Option<PathBuf>,
+    lang: String,
+    dpi: u32,
+    model: String,
+}
+
+/// Lo que leyó [`Tesseract::read_oriented`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    pub words: Vec<Glyph>,
+    /// Cuartos de vuelta en sentido horario que hubo que girar la imagen para leerla (0 si se
+    /// leyó derecha).
+    pub turned: u32,
+    /// Caracteres alfanuméricos leídos con confianza alta: la medida con la que se eligió la
+    /// orientación.
+    pub confident_chars: f32,
+}
+
+impl Reading {
+    pub fn step(&self, ocr: &Tesseract) -> Step {
+        let measures = BTreeMap::from([("words".into(), self.words.len() as f64), ("turned".into(), self.turned as f64), ("confident_chars".into(), self.confident_chars as f64)]);
+        Step::new(ocr.model()).measures(measures).note(match self.turned {
+            0 => "leída derecha".to_string(),
+            q => format!("leída girada {}°", q * 90),
+        })
+    }
+}
+
+/// Cómo entra lo leído a la geometría.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Se suma al texto nativo (una hoja escaneada, una portada en curvas).
+    Add,
+    /// Reemplaza el texto nativo, que se sabe malo (fuentes sin Unicode útil).
+    Replace,
+}
+
+impl Tesseract {
+    /// Busca el ejecutable (`$TESSERACT`, el PATH o la instalación estándar de Windows) y el
+    /// modelo del idioma (`$TESSDATA_PREFIX`, `vendor/tessdata` o la carpeta del ejecutable).
+    pub fn discover(lang: &str) -> Result<Self, String> {
+        let candidates: Vec<PathBuf> = std::env::var_os("TESSERACT")
+            .map(PathBuf::from)
+            .into_iter()
+            .chain([PathBuf::from("tesseract"), PathBuf::from(r"C:\Program Files\Tesseract-OCR\tesseract.exe")])
+            .collect();
+        let (exe, version) = candidates
+            .into_iter()
+            .find_map(|exe| {
+                let out = Command::new(&exe).arg("--version").output().ok()?;
+                let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+                let v = text.lines().next()?.trim().strip_prefix("tesseract ")?.trim_start_matches('v').to_string();
+                Some((exe, v))
+            })
+            .ok_or("no se encontró tesseract (definir $TESSERACT o instalarlo)")?;
+        let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/tessdata");
+        let beside_exe = exe.parent().map(|p| p.join("tessdata")).unwrap_or_default();
+        let tessdata = std::env::var_os("TESSDATA_PREFIX")
+            .map(PathBuf::from)
+            .into_iter()
+            .chain([vendored, beside_exe.clone()])
+            .find(|d| d.join(format!("{lang}.traineddata")).exists())
+            .ok_or_else(|| format!("no se encontró {lang}.traineddata (vendor/tessdata o $TESSDATA_PREFIX)"))?;
+        // El modelo se identifica por el hash del archivo: dos "spa" distintos no se confunden.
+        let model_bytes = std::fs::read(tessdata.join(format!("{lang}.traineddata"))).map_err(|e| e.to_string())?;
+        let digest: String = Sha256::digest(&model_bytes).iter().take(6).map(|b| format!("{b:02x}")).collect();
+        let dpi = 300;
+        let osd = [tessdata.clone(), beside_exe].into_iter().find(|d| d.join("osd.traineddata").exists());
+        let model = format!("tesseract {version} {lang}.traineddata@{digest} {dpi}dpi gris{}", if osd.is_some() { " +osd-guarda+salteo" } else { "" });
+        Ok(Tesseract { exe, tessdata, osd, lang: lang.into(), dpi, model })
+    }
+
+    /// Motor, modelo con su hash y configuración: lo que va a la traza.
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+
+    /// Resolución a la que hay que renderizar la superficie.
+    pub fn dpi(&self) -> u32 {
+        self.dpi
+    }
+
+    /// Las palabras de la imagen leída tal cual, con sus cajas en puntos y sin los artefactos
+    /// conocidos de Tesseract.
+    pub fn read(&self, image: &Gray) -> Result<Vec<Glyph>, String> {
+        Ok(clean(words_from_tsv(&self.recognize(image)?, self.dpi)))
+    }
+
+    /// Como [`read`](Self::read), pero si la hoja está girada la lee derecha y devuelve las
+    /// palabras en las coordenadas de la hoja con su ángulo (90, 180 o 270), como cualquier texto
+    /// girado del PDF.
+    ///
+    /// La lectura sin girar va primero, porque siempre hace falta, y si ya sale creíble el OSD no
+    /// se consulta: una hoja girada leída derecha da basura de confianza baja (ver
+    /// `docs/experimentos/osd-salteo.md`). El OSD solo no alcanza: a veces gira una hoja derecha
+    /// (una portada con logo) y confunde cabeza abajo con 90°. Por eso, cuando pide girar, también
+    /// se lee cabeza abajo si pidió un cuarto de vuelta, y gana la lectura con más caracteres
+    /// leídos con confianza (ver `docs/experimentos/osd-guarda.md`).
+    pub fn read_oriented(&self, image: &Gray) -> Result<Reading, String> {
+        let upright = self.read(image)?;
+        let upright_score = confident_chars(&upright);
+        if credible(&upright) {
+            return Ok(Reading { words: upright, turned: 0, confident_chars: upright_score });
+        }
+        let q = match self.orientation(image) {
+            None | Some(0) => return Ok(Reading { words: upright, turned: 0, confident_chars: upright_score }),
+            Some(q) => q,
+        };
+        let k = 72.0 / self.dpi as f32;
+        let (w, h) = (image.width as f32 * k, image.height as f32 * k);
+        let mut best = (upright_score, 0, upright);
+        let mut candidates = vec![q];
+        if q % 2 == 1 {
+            candidates.push(2);
+        }
+        for c in candidates {
+            let words = self.read(&image.rotate(c))?;
+            let score = confident_chars(&words);
+            if score > best.0 {
+                best = (score, c, words);
+            }
+        }
+        let (score, c, words) = best;
+        Ok(Reading { words: words.into_iter().map(|g| unrotate_word(g, c, w, h)).collect(), turned: c, confident_chars: score })
+    }
+
+    /// Cuántos cuartos de vuelta en sentido horario hay que girar la imagen para que el texto
+    /// quede derecho, según el OSD, si responde con confianza. `None` sin `osd.traineddata`, en
+    /// una hoja sin texto suficiente o si duda.
+    pub fn orientation(&self, image: &Gray) -> Option<u32> {
+        let osd = self.osd.as_ref()?;
+        let out = self.run(&["--psm", "0"], osd, image).ok()?;
+        let get = |k: &str| out.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<f32>().ok());
+        let (rotate, conf) = (get("Rotate:")?, get("Orientation confidence:")?);
+        (conf >= OSD_MIN_CONFIDENCE).then_some((rotate as u32 / 90) % 4)
+    }
+
+    fn recognize(&self, image: &Gray) -> Result<String, String> {
+        // Parámetros directos y no el config `tsv`: ese archivo vive en tessdata/configs y con
+        // un --tessdata-dir propio no se encuentra (Tesseract cae a texto sin avisar).
+        let tsv = self.run(&["-l", &self.lang, "--psm", "3", "-c", "tessedit_create_tsv=1", "-c", "tessedit_create_txt=0"], &self.tessdata, image)?;
+        if !tsv.starts_with("level") {
+            return Err(format!("tesseract no devolvió TSV: {:?}", tsv.chars().take(60).collect::<String>()));
+        }
+        Ok(tsv)
+    }
+
+    /// Corre Tesseract sobre la imagen por stdin y devuelve stdout (más stderr, donde el OSD
+    /// escribe).
+    fn run(&self, args: &[&str], tessdata: &Path, image: &Gray) -> Result<String, String> {
+        let mut child = Command::new(&self.exe)
+            .args(["stdin", "stdout", "--dpi", &self.dpi.to_string()])
+            .args(args)
+            .arg("--tessdata-dir")
+            .arg(tessdata)
+            // Un hilo: resultados reproducibles y sin pelear por CPU si se paraleliza afuera.
+            .env("OMP_THREAD_LIMIT", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let mut stdin = child.stdin.take().ok_or("sin stdin")?;
+        let data = image.to_pgm();
+        let writer = std::thread::spawn(move || stdin.write_all(&data));
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        writer.join().map_err(|_| "falló la escritura a tesseract".to_string())?.map_err(|e| e.to_string())?;
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        Ok(stdout + &String::from_utf8_lossy(&out.stderr))
+    }
+}
+
+/// Suma o reemplaza el texto de la geometría con lo leído. Si el texto estaba convertido en
+/// curvas, los tramos rectos de las letras quedaron como trazos: los que caen dentro de una
+/// palabra reconocida son parte de ella y se quitan.
+pub fn apply(g: &mut Geometry, words: Vec<Glyph>, mode: Mode) {
+    g.strokes.retain(|s| !words.iter().any(|w| inside(&s.bbox, &w.bbox)));
+    if mode == Mode::Replace {
+        g.glyphs.clear();
+    }
+    g.glyphs.extend(words);
+}
+
+/// La caja `a` cae dentro de `b`, con medio punto de holgura.
+fn inside(a: &BBox, b: &BBox) -> bool {
+    a.x0 >= b.x0 - 0.5 && a.x1 <= b.x1 + 0.5 && a.y0 >= b.y0 - 0.5 && a.y1 <= b.y1 + 0.5
+}
+
+/// Por debajo de esta confianza de orientación, el OSD adivina: las hojas derechas dan valores
+/// bajos y las giradas, altos (ver `docs/experimentos/ocr-orientacion.md`).
+const OSD_MIN_CONFIDENCE: f32 = 2.0;
+
+/// Una lectura que no hace falta orientar: bastante texto y casi todo leído con confianza.
+const CREDIBLE_CHARS: f32 = 200.0;
+const CREDIBLE_SHARE: f32 = 0.8;
+/// Confianza a partir de la cual un carácter cuenta como leído con seguridad (ver
+/// `docs/experimentos/ocr-vs-nativo.md`).
+const SURE: f32 = 0.85;
+
+fn credible(words: &[Glyph]) -> bool {
+    let all: f32 = words.iter().map(|g| g.text.chars().filter(|c| c.is_alphanumeric()).count() as f32).sum();
+    let sure = confident_chars(words);
+    sure >= CREDIBLE_CHARS && sure >= CREDIBLE_SHARE * all
+}
+
+fn confident_chars(words: &[Glyph]) -> f32 {
+    words.iter().filter(|g| g.confidence >= SURE).map(|g| g.text.chars().filter(|c| c.is_alphanumeric()).count() as f32).sum()
+}
+
+/// Una palabra leída en la imagen girada `q` cuartos (horario), llevada a la hoja de `w × h`
+/// puntos. El texto que hubo que girar 90° para leer sube por la hoja: ángulo 270.
+fn unrotate_word(mut g: Glyph, q: u32, w: f32, h: f32) -> Glyph {
+    let back = |(x, y): (f32, f32)| match q % 4 {
+        1 => (y, h - x),
+        2 => (w - x, h - y),
+        3 => (w - y, x),
+        _ => (x, y),
+    };
+    let b = g.bbox;
+    let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)].map(back);
+    let (xs, ys) = (corners.map(|p| p.0), corners.map(|p| p.1));
+    g.bbox = BBox { x0: r2(xs.iter().copied().fold(f32::MAX, f32::min)), y0: r2(ys.iter().copied().fold(f32::MAX, f32::min)), x1: r2(xs.iter().copied().fold(f32::MIN, f32::max)), y1: r2(ys.iter().copied().fold(f32::MIN, f32::max)) };
+    let o = back(g.origin);
+    g.origin = (r2(o.0), r2(o.1));
+    g.angle = match q % 4 {
+        1 => 270.0,
+        2 => 180.0,
+        3 => 90.0,
+        _ => 0.0,
+    };
+    g
+}
+
+fn r2(v: f32) -> f32 {
+    (v * 100.0).round() / 100.0
+}
+
+/// Palabras del TSV de Tesseract (nivel 5), con la caja pasada de píxeles a puntos.
+pub fn words_from_tsv(tsv: &str, dpi: u32) -> Vec<Glyph> {
+    let k = 72.0 / dpi as f32;
+    tsv.lines()
+        .skip(1)
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split('\t').collect();
+            if f.len() < 12 || f[0] != "5" {
+                return None;
+            }
+            let text = f[11].trim();
+            let conf: f32 = f[10].parse().ok()?;
+            if text.is_empty() || conf < 0.0 {
+                return None;
+            }
+            let n = |i: usize| f[i].parse::<f32>().ok().map(|v| v * k);
+            let (left, top, width, height) = (n(6)?, n(7)?, n(8)?, n(9)?);
+            let bbox = BBox { x0: r2(left), y0: r2(top), x1: r2(left + width), y1: r2(top + height) };
+            Some(Glyph {
+                text: text.to_string(),
+                bbox,
+                origin: (bbox.x0, bbox.y1),
+                size: r2(height),
+                font: "ocr".into(),
+                bold: false,
+                italic: false,
+                angle: 0.0,
+                render_mode: RenderMode::Fill,
+                color: BLACK,
+                source: Source::Ocr,
+                confidence: (conf / 100.0 * 1000.0).round() / 1000.0,
+            })
+        })
+        .collect()
+}
+
+/// Letras que Tesseract inventa al leer una corrida de puntos guía (`......eeemene`).
+const LEADER_NOISE: &str = ".,:;-_eéecmnrvwuiolstad1'´`";
+
+/// Los artefactos conocidos de Tesseract, fuera:
+///
+/// - Los bordes verticales de una tabla leídos como `|`: son trazos, no texto.
+/// - Los puntos guía leídos como letras: desde la primera corrida de 4 o más puntos, si lo que
+///   sigue es solo relleno, se corta. Queda el rótulo (`EFECTIVO......eeemene` → `EFECTIVO`,
+///   con la caja recortada en proporción) o nada, si la palabra era toda guía.
+pub fn clean(words: Vec<Glyph>) -> Vec<Glyph> {
+    words.into_iter().filter(|g| !g.text.chars().all(|c| c == '|')).filter_map(leader_dots).collect()
+}
+
+fn leader_dots(mut g: Glyph) -> Option<Glyph> {
+    let Some(at) = g.text.find("....") else { return Some(g) };
+    let tail = &g.text[at..];
+    if !tail.chars().all(|c| LEADER_NOISE.contains(c)) {
+        return Some(g);
+    }
+    let head = g.text[..at].trim_end_matches(['.', ' ']).to_string();
+    if head.chars().count() < 2 {
+        return None;
+    }
+    let share = head.chars().count() as f32 / g.text.chars().count() as f32;
+    g.bbox.x1 = g.bbox.x0 + g.bbox.width() * share;
+    g.text = head;
+    Some(g)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TSV: &str = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext
+1\t1\t0\t0\t0\t0\t0\t0\t2480\t3508\t-1\t
+4\t1\t1\t1\t1\t0\t300\t600\t900\t50\t-1\t
+5\t1\t1\t1\t1\t1\t300\t600\t250\t50\t96.5\tACTIVO
+5\t1\t1\t1\t1\t2\t1200\t600\t300\t50\t71.25\t57.743.319
+5\t1\t1\t1\t1\t3\t1600\t600\t10\t50\t95\t
+";
+
+    #[test]
+    fn a_word_read_upright_goes_back_to_the_page_with_its_angle() {
+        // Una hoja de 100 × 200 pt con el texto subiendo: girada 90° horario queda de 200 × 100.
+        let w = words_from_tsv(TSV, 300).remove(0);
+        let g = unrotate_word(w.clone(), 1, 100.0, 200.0);
+        assert_eq!(g.angle, 270.0);
+        // Lo que estaba arriba a la izquierda en la imagen derecha queda abajo a la izquierda.
+        assert_eq!((g.bbox.x0, g.bbox.y0, g.bbox.x1, g.bbox.y1), (144.0, 68.0, 156.0, 128.0));
+        assert_eq!(unrotate_word(w.clone(), 0, 100.0, 200.0).bbox, w.bbox);
+    }
+
+    #[test]
+    fn only_confident_alphanumerics_count_as_credible_text() {
+        let w = words_from_tsv(TSV, 300);
+        // ACTIVO (0,965) cuenta sus 6 letras; el importe (0,71) no cuenta.
+        assert_eq!(confident_chars(&w), 6.0);
+        assert!(!credible(&w), "6 caracteres confiables no alcanzan");
+        let many: Vec<Glyph> = (0..40).flat_map(|_| w[..1].to_vec()).collect();
+        assert!(credible(&many), "240 confiables y todos seguros");
+        let mixed: Vec<Glyph> = many.iter().cloned().chain((0..30).map(|_| w[1].clone())).collect();
+        assert!(!credible(&mixed), "demasiado texto dudoso");
+    }
+
+    #[test]
+    fn tsv_words_become_glyphs_in_points_with_confidence() {
+        let w = words_from_tsv(TSV, 300);
+        assert_eq!(w.len(), 2, "solo nivel 5 con texto");
+        assert_eq!(w[0].text, "ACTIVO");
+        // 300 px a 300 dpi = 1 pulgada = 72 pt.
+        assert_eq!((w[0].bbox.x0, w[0].bbox.y0, w[0].bbox.x1, w[0].bbox.y1), (72.0, 144.0, 132.0, 156.0));
+        assert_eq!((w[0].confidence, w[1].confidence), (0.965, 0.713));
+        assert_eq!(w[0].source, Source::Ocr);
+        assert_eq!(w[1].origin, (w[1].bbox.x0, w[1].bbox.y1));
+    }
+
+    fn word(text: &str) -> Glyph {
+        Glyph { text: text.into(), bbox: BBox { x0: 0.0, y0: 0.0, x1: 100.0, y1: 10.0 }, ..words_from_tsv(TSV, 300).remove(0) }
+    }
+
+    #[test]
+    fn table_rules_and_leader_dots_are_cleaned() {
+        let out = clean(vec![word("|"), word("||"), word("EFECTIVO..................e.eeeeemeene"), word("..............eercereereereevecvecerene"), word("Total....1.234.567")]);
+        let texts: Vec<&str> = out.iter().map(|g| g.text.as_str()).collect();
+        assert_eq!(texts, ["EFECTIVO", "Total....1.234.567"]);
+        assert!(out[0].bbox.x1 < 30.0, "la caja se recorta: {:?}", out[0].bbox);
+    }
+
+    #[test]
+    fn replacing_drops_native_text_and_strokes_inside_words() {
+        let mut g = Geometry::new(200.0, 200.0);
+        g.glyphs.push(Glyph { source: Source::Native, ..word("basura") });
+        g.strokes.push(crate::ir::Stroke { bbox: BBox { x0: 10.0, y0: 2.0, x1: 10.6, y1: 9.0 }, horizontal: false, filled: true, color: BLACK });
+        g.strokes.push(crate::ir::Stroke { bbox: BBox { x0: 150.0, y0: 2.0, x1: 190.0, y1: 3.0 }, horizontal: true, filled: true, color: BLACK });
+        apply(&mut g, vec![word("ACTIVO")], Mode::Replace);
+        assert_eq!(g.glyphs.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(), ["ACTIVO"]);
+        assert_eq!(g.strokes.len(), 1, "el trazo dentro de la palabra era parte de una letra");
+    }
+}

@@ -1,11 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "SurfaceGeometry",
+  "title": "Geometry",
   "type": "object",
   "properties": {
     "fills": {
       "type": "array",
-      "default": [],
       "items": {
         "$ref": "#/$defs/Fill"
       }
@@ -26,11 +25,6 @@
         "$ref": "#/$defs/ImageBox"
       }
     },
-    "ir_version": {
-      "type": "integer",
-      "format": "uint32",
-      "minimum": 0
-    },
     "links": {
       "type": "array",
       "items": {
@@ -41,7 +35,6 @@
       "description": "`/Rotate` que se aplicó para llegar al espacio de visualización (0, 90, 180, 270).",
       "type": "integer",
       "format": "uint16",
-      "default": 0,
       "maximum": 65535,
       "minimum": 0
     },
@@ -63,13 +56,15 @@
     }
   },
   "required": [
-    "ir_version",
     "width",
     "height",
+    "rotation",
     "text_objects",
     "glyphs",
     "strokes",
-    "images"
+    "fills",
+    "images",
+    "links"
   ],
   "$defs": {
     "BBox": {
@@ -107,10 +102,7 @@
           "$ref": "#/$defs/BBox"
         },
         "color": {
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": "array",
           "items": {
             "type": "integer",
             "format": "uint8",
@@ -122,7 +114,8 @@
         }
       },
       "required": [
-        "bbox"
+        "bbox",
+        "color"
       ]
     },
     "Glyph": {
@@ -136,11 +129,13 @@
         "bbox": {
           "$ref": "#/$defs/BBox"
         },
+        "bold": {
+          "description": "Lo resuelve quien extrae, con lo que sabe del formato (para un PDF, el nombre de la\nfuente manda sobre el peso declarado).",
+          "type": "boolean"
+        },
         "color": {
-          "type": [
-            "array",
-            "null"
-          ],
+          "description": "[`BLACK`] si el archivo no lo declara.",
+          "type": "array",
           "items": {
             "type": "integer",
             "format": "uint8",
@@ -151,27 +146,16 @@
           "minItems": 4
         },
         "confidence": {
-          "description": "Confianza en [0, 1] cuando el glifo lo produjo un modelo (OCR); `None` si viene del PDF.",
-          "type": [
-            "number",
-            "null"
-          ],
+          "description": "En [0, 1]: 1 para el texto nativo o reparado, la del modelo para el OCR.",
+          "type": "number",
           "format": "float"
         },
         "font": {
+          "description": "El nombre de la fuente como lo da el archivo; `ocr` para el OCR.",
           "type": "string"
         },
         "italic": {
           "type": "boolean"
-        },
-        "object": {
-          "description": "Índice del objeto de texto (≈ operador `Tj`/`TJ`) que lo dibuja.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0
         },
         "origin": {
           "description": "Origen sobre la baseline.",
@@ -196,17 +180,12 @@
           "type": "number",
           "format": "float"
         },
-        "text": {
-          "type": "string"
+        "source": {
+          "$ref": "#/$defs/Source"
         },
-        "weight": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint16",
-          "maximum": 65535,
-          "minimum": 0
+        "text": {
+          "description": "Un carácter para el texto nativo; la palabra entera para el OCR, que no sabe dónde\nempieza cada letra.",
+          "type": "string"
         }
       },
       "required": [
@@ -215,31 +194,21 @@
         "origin",
         "size",
         "font",
+        "bold",
         "italic",
-        "render_mode"
+        "angle",
+        "render_mode",
+        "color",
+        "source",
+        "confidence"
       ]
     },
-    "Hash": {
-      "description": "Multihash SHA2-256 en hexadecimal: `1220` + 64 dígitos.",
-      "type": "string",
-      "pattern": "^1220[0-9a-f]{64}$"
-    },
     "ImageBox": {
+      "description": "Dónde hay una imagen. Los píxeles no viajan: quien los necesite renderiza la superficie.",
       "type": "object",
       "properties": {
         "bbox": {
           "$ref": "#/$defs/BBox"
-        },
-        "image": {
-          "description": "La imagen en el store (PNG), si se extrajo. Los escaneos de página entera no se\nguardan: ya son la superficie.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Hash"
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
       "required": [
@@ -280,6 +249,26 @@
         }
       ]
     },
+    "Source": {
+      "description": "De dónde salió el texto de un glifo.",
+      "oneOf": [
+        {
+          "description": "La capa de texto del archivo, tal como la entrega.",
+          "type": "string",
+          "const": "native"
+        },
+        {
+          "description": "La capa de texto del archivo, corregida por una estrategia (por ejemplo, índices de\nglifo decodificados). La traza dice cuál.",
+          "type": "string",
+          "const": "repaired"
+        },
+        {
+          "description": "Lo leyó un modelo (OCR).",
+          "type": "string",
+          "const": "ocr"
+        }
+      ]
+    },
     "Stroke": {
       "description": "Trazo o rectángulo fino: rayas de totales, bordes de celda.",
       "type": "object",
@@ -288,11 +277,7 @@
           "$ref": "#/$defs/BBox"
         },
         "color": {
-          "type": [
-            "array",
-            "null"
-          ],
-          "default": null,
+          "type": "array",
           "items": {
             "type": "integer",
             "format": "uint8",
@@ -313,7 +298,8 @@
       "required": [
         "bbox",
         "horizontal",
-        "filled"
+        "filled",
+        "color"
       ]
     }
   }
