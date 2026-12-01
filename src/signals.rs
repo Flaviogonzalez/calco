@@ -1,40 +1,35 @@
-//! Señales de una superficie: contadores y proporciones baratos. No deciden nada; son lo que
-//! una política compara contra sus umbrales.
-//!
-//! No usan el idioma. La señal que depende del corpus (cuántas palabras conoce un léxico) está
-//! en [`crate::lexicon`], porque el léxico lo pone quien usa la librería.
-
 use crate::ir::{Geometry, Normal, RenderMode};
 use crate::normalize;
 use std::collections::BTreeMap;
 
+/// Cheap measurements of a surface, used to route it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Signals {
-    /// Glifos visibles: sin contar espacios, que no dicen nada de cómo se escribió la página.
+    /// Visible glyphs.
     pub glyphs: usize,
+    /// Text objects on the page.
     pub text_objects: usize,
-    /// Glifos por objeto de texto. Cerca de 1, cada glifo se dibuja suelto.
+    /// Glyphs per text object.
     pub chars_per_object: f64,
-    /// Glifos con un carácter de control (sin contar tabulador, saltos y la marca U+0002 de
-    /// guion de fin de línea que pone pdfium): casi siempre un índice de glifo en lugar de un
-    /// carácter.
+    /// Glyphs containing control characters.
     pub control: usize,
-    /// Glifos sin Unicode útil: `U+FFFD`, `NUL`, un carácter de control o del área de uso privado.
+    /// Glyphs with no usable Unicode (replacement, control or private-use characters).
     pub unmapped: usize,
-    /// Glifos en modo invisible (el OCR previo de un escaneo, o texto escondido).
+    /// Glyphs painted invisibly, as in an OCR layer.
     pub invisible: usize,
-    /// Proporción de la superficie cubierta por imágenes, en [0, 1].
+    /// Fraction of the page covered by images.
     pub image_cover: f64,
+    /// Strokes and thin rectangles.
     pub strokes: usize,
-    /// Palabras según [`normalize`], y cuántas no tienen ni letra ni dígito.
+    /// Normalized words.
     pub words: usize,
+    /// Words with no letters or digits.
     pub symbol_words: usize,
-    /// Palabras de tres caracteres o más con alguna letra (las que un léxico puede juzgar).
+    /// Words a lexicon can judge.
     pub letter_words: usize,
 }
 
-/// Un carácter de control que no es tabulador, salto ni la marca de guion de pdfium.
-pub fn is_control(c: char) -> bool {
+pub(crate) fn is_control(c: char) -> bool {
     (c as u32) < 0x20 && !matches!(c, '\t' | '\n' | '\r' | '\u{2}')
 }
 
@@ -42,26 +37,23 @@ fn is_unmapped(c: char) -> bool {
     c == '\u{FFFD}' || c == '\0' || is_control(c) || ('\u{E000}'..='\u{F8FF}').contains(&c)
 }
 
-/// Una palabra que un léxico puede juzgar: sin la puntuación de los bordes, en minúscula, de
-/// tres caracteres o más y con alguna letra. `None` si no lo es.
-pub fn letter_word(w: &str) -> Option<String> {
+pub(crate) fn letter_word(w: &str) -> Option<String> {
     let t = w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
     (t.chars().count() >= 3 && t.chars().any(char::is_alphabetic)).then_some(t)
 }
 
-/// Las señales de una geometría. Normaliza para contar palabras: si el flujo ya tiene la
-/// superficie normalizada, [`measure_with`] evita hacerlo dos veces.
+/// Measures a surface, normalizing it first.
 pub fn measure(g: &Geometry) -> Signals {
     measure_with(g, &normalize::surface(g))
 }
 
-/// Las señales de una geometría con su superficie normalizada `n` (la de esa misma geometría).
+/// Measures a surface that is already normalized.
 pub fn measure_with(g: &Geometry, n: &Normal) -> Signals {
     let visible: Vec<_> = g.glyphs.iter().filter(|x| !x.text.trim().is_empty()).collect();
     let glyphs = visible.len();
     let text_objects = g.text_objects as usize;
     let area = (g.width * g.height) as f64;
-    let covered: f64 = g.images.iter().map(|i| i.bbox.area() as f64).sum();
+    let covered = g.images.iter().fold(0.0, |sum, i| sum + i.bbox.area() as f64);
     let words: Vec<&str> = n.words().map(|w| w.text.as_str()).collect();
     Signals {
         glyphs,
@@ -79,23 +71,22 @@ pub fn measure_with(g: &Geometry, n: &Normal) -> Signals {
 }
 
 impl Signals {
-    /// Proporción de glifos sin Unicode útil, en [0, 1].
+    /// Unmapped over visible glyphs.
     pub fn unmapped_ratio(&self) -> f64 {
         ratio(self.unmapped, self.glyphs)
     }
 
-    /// Proporción de glifos con caracteres de control, en [0, 1].
+    /// Control over visible glyphs.
     pub fn control_ratio(&self) -> f64 {
         ratio(self.control, self.glyphs)
     }
 
-    /// Proporción de palabras sin letra ni dígito, en [0, 1].
+    /// Symbol words over words.
     pub fn symbol_ratio(&self) -> f64 {
         ratio(self.symbol_words, self.words)
     }
 
-    /// Las señales por nombre, para la traza o para una política declarativa. Incluye las
-    /// proporciones derivadas.
+    /// All signals and ratios by name, as policies refer to them.
     pub fn to_map(&self) -> BTreeMap<String, f64> {
         BTreeMap::from([
             ("glyphs".into(), self.glyphs as f64),
@@ -124,11 +115,24 @@ fn ratio(a: usize, b: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BBox, Glyph, ImageBox, Source, BLACK};
+    use crate::ir::{BBox, BLACK, Glyph, ImageBox, Source};
 
     fn glyph(text: &str, x: f32, mode: RenderMode) -> Glyph {
         let bbox = BBox { x0: x * 6.0, y0: 0.0, x1: x * 6.0 + 5.0, y1: 10.0 };
-        Glyph { text: text.into(), bbox, origin: (bbox.x0, 10.0), size: 10.0, font: "F".into(), bold: false, italic: false, angle: 0.0, render_mode: mode, color: BLACK, source: Source::Native, confidence: 1.0 }
+        Glyph {
+            text: text.into(),
+            bbox,
+            origin: (bbox.x0, 10.0),
+            size: 10.0,
+            font: "F".into(),
+            bold: false,
+            italic: false,
+            angle: 0.0,
+            render_mode: mode,
+            color: BLACK,
+            source: Source::Native,
+            confidence: 1.0,
+        }
     }
 
     fn page(glyphs: Vec<Glyph>, objects: u32, scanned: bool) -> Geometry {
@@ -139,6 +143,11 @@ mod tests {
             g.images.push(ImageBox { bbox: BBox { x0: 0.0, y0: 0.0, x1: 100.0, y1: 50.0 } });
         }
         g
+    }
+
+    #[test]
+    fn no_images_is_positive_zero_cover() {
+        assert!(measure(&page(vec![], 0, false)).image_cover.is_sign_positive());
     }
 
     #[test]
@@ -164,11 +173,9 @@ mod tests {
 
     #[test]
     fn letter_words_are_what_a_lexicon_can_judge() {
-        assert_eq!(letter_word("(Activo:").as_deref(), Some("activo"));
-        assert_eq!(letter_word("de"), None, "muy corta");
-        assert_eq!(letter_word("1.234"), None, "sin letras");
-        // Tres caracteres con alguna letra cuentan aunque haya un símbolo: el léxico no la
-        // conoce, y eso es lo que delata la basura de una fuente corrida.
+        assert_eq!(letter_word("(Assets:").as_deref(), Some("assets"));
+        assert_eq!(letter_word("de"), None, "too short");
+        assert_eq!(letter_word("1.234"), None, "no letters");
         assert_eq!(letter_word("i&j").as_deref(), Some("i&j"));
     }
 }

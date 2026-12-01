@@ -1,16 +1,11 @@
-//! Comodidades para escribir un flujo: repartir trabajo entre hilos y recorrer las páginas de
-//! un PDF. No deciden nada; lo que se hace con cada página lo dice la función que se les pasa.
-
 use std::sync::Mutex;
 
-/// La mitad de los procesadores lógicos (al menos uno): con OCR, cada hilo lanza un proceso.
+/// Half the logical cores: OCR saturates physical cores.
 pub fn default_jobs() -> usize {
     std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1))
 }
 
-/// `f` sobre cada elemento, repartido entre `jobs` hilos, y los resultados en el orden de
-/// `items`. Cada hilo arma su estado con `init` (un motor de OCR, por ejemplo) y lo usa para
-/// todos sus elementos.
+/// Maps items in parallel, preserving order, with one `init` state per thread.
 pub fn par_map<T, R, S>(jobs: usize, items: Vec<T>, init: impl Fn() -> S + Sync, f: impl Fn(&S, T) -> R + Sync) -> Vec<R>
 where
     T: Send,
@@ -41,14 +36,14 @@ where
     done.into_iter().map(|(_, r)| r).collect()
 }
 
-/// Las páginas de un PDF, una superficie por página.
-///
-/// La geometría se extrae en serie (pdfium no gana nada en paralelo, ver [`crate::pdf`]) y
-/// después `f` corre en paralelo con la página, su geometría o el motivo por el que no se pudo
-/// extraer, y el estado de su hilo. `f` puede renderizar con [`crate::pdf::Doc::render`]: el
-/// documento está detrás de un lock.
+/// Extracts every page serially, then processes them in parallel.
 #[cfg(feature = "pdf")]
-pub fn pdf_pages<S, R: Send>(doc: &crate::pdf::Doc, jobs: usize, init: impl Fn() -> S + Sync, f: impl Fn(&S, u32, Result<crate::ir::Geometry, crate::ir::Failure>) -> R + Sync) -> Vec<R> {
+pub fn pdf_pages<S, R: Send>(
+    doc: &crate::pdf::Doc,
+    jobs: usize,
+    init: impl Fn() -> S + Sync,
+    f: impl Fn(&S, u32, Result<crate::ir::Geometry, crate::ir::Failure>) -> R + Sync,
+) -> Vec<R> {
     let pages: Vec<_> = (0..doc.pages()).map(|i| (i, doc.geometry(i))).collect();
     par_map(jobs, pages, init, |s, (i, g)| f(s, i, g))
 }

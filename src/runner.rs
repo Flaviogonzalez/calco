@@ -1,12 +1,4 @@
-//! El flujo que aplica una política declarativa ([`crate::rules`]) a cada superficie de un PDF.
-//! Lo comparten el binario (`run`, `explain`, `bench`, `serve`) y cualquiera que quiera la
-//! política en JSON sin escribir su flujo.
-//!
-//! Además de la superficie, cada página deja un [`Record`]: las señales con las que se decidió
-//! (el caché que usa el laboratorio de políticas para reevaluar sin volver a correr el OCR) y
-//! medidas de calidad que el benchmark compara entre corridas. Los tiempos salen como
-//! [`Event`](crate::events::Event)s.
-
+use crate::Error;
 use crate::events::{DOCUMENT, Sink, Stage, timed, timed_note};
 use crate::helpers::par_map;
 use crate::ir::{Document, Failure, Geometry, Normal, Reason, Source, Step, Surface, VERSION};
@@ -19,51 +11,59 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Lo que hace falta para correr la política: pdfium, el OCR (si se encontró), la política y su
-/// léxico.
+/// Applies a policy to documents with pdfium, Tesseract and a lexicon.
 pub struct Engine<'a> {
+    /// The loaded pdfium library.
     pub pdfium: &'a Pdfium,
-    pub ocr: Result<Tesseract, String>,
+    /// The OCR engine, or why it is unavailable.
+    pub ocr: Result<Tesseract, Error>,
+    /// The policy to apply.
     pub policy: Policy,
+    /// The policy's word list.
     pub lexicon: Lexicon,
 }
 
-/// Lo que una página dejó para comparar y reevaluar.
+/// A per-surface summary for benchmarks and the policy lab.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Record {
+    /// Document name.
     pub doc: String,
+    /// Surface index.
     pub surface: u32,
+    /// Action taken.
     pub action: Action,
-    /// La regla que se cumplió; vacío si ninguna, o el motivo si la página no se pudo leer.
+    /// Rule that chose it, or the failure detail.
     pub rule: String,
-    /// `drawn` o el motivo por el que falta.
+    /// `drawn`, or the failure reason.
     pub outcome: String,
-    /// Las señales con las que se decidió, antes de cualquier estrategia.
+    /// Signals measured.
     pub signals: BTreeMap<String, f64>,
+    /// Quality of the resulting text.
     pub quality: Quality,
 }
 
-/// Medidas de calidad de la superficie final. No dicen si el texto es correcto (para eso está el
-/// conjunto sintético), pero sí en qué dirección cambió una página entre dos corridas.
+/// Quality measures of a surface's text.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Quality {
+    /// Words.
     pub words: usize,
-    /// Palabras que un léxico puede juzgar, y la proporción que conoce el de la política (0 sin
-    /// léxico).
+    /// Letter words.
     pub letter_words: usize,
+    /// Lexicon coverage.
     pub lexicon_ratio: f64,
-    /// Palabras con forma de importe (`1.234.567`, `(52.380)`).
+    /// Numeric tokens with grouping separators, such as `1,234.56`.
     pub amounts: usize,
+    /// Words read by OCR.
     pub ocr_words: usize,
-    /// Confianza media de las palabras de OCR (1 si no hay).
+    /// Median OCR confidence.
     pub ocr_confidence: f64,
-    /// Huella del texto: si cambia, la página cambió.
+    /// Hash of the text, for detecting changes.
     pub text_hash: String,
 }
 
 impl Engine<'_> {
-    /// La política y su léxico: la de `path`, o la genérica.
-    pub fn load_policy(path: Option<&Path>) -> Result<(Policy, Lexicon), String> {
+    /// Loads a policy and its lexicon, or the default policy.
+    pub fn load_policy(path: Option<&Path>) -> Result<(Policy, Lexicon), Error> {
         let policy = match path {
             Some(p) => Policy::load(p)?,
             None => Policy::default(),
@@ -71,12 +71,12 @@ impl Engine<'_> {
         let lexicon = if policy.lexicon.as_os_str().is_empty() {
             Lexicon::default()
         } else {
-            Lexicon::from_lines(&std::fs::read_to_string(&policy.lexicon).map_err(|e| format!("{}: {e}", policy.lexicon.display()))?)
+            Lexicon::from_lines(&std::fs::read_to_string(&policy.lexicon).map_err(|e| Error::io(&policy.lexicon, e))?)
         };
         Ok((policy, lexicon))
     }
 
-    /// El documento entero: la geometría se saca en serie y cada página sigue en paralelo.
+    /// Reads every surface of a document.
     pub fn document(&self, doc: &Doc, name: &str, jobs: usize, sink: &dyn Sink) -> (Document, Vec<Record>) {
         let pages: Vec<_> = (0..doc.pages()).map(|i| (i, timed(sink, name, i, Stage::Extract, || doc.geometry(i)))).collect();
         let out = par_map(jobs, pages, || (), |_, (i, g)| self.page(doc, name, i, g, sink));
@@ -84,15 +84,29 @@ impl Engine<'_> {
         (Document { version: VERSION, info: doc.info().clone(), surfaces }, records)
     }
 
-    /// Una página: reparación (si la política la pide), señales, regla, estrategia,
-    /// normalización.
+    /// Reads one surface from its extracted geometry.
     pub fn page(&self, doc: &Doc, name: &str, i: u32, g: Result<Geometry, Failure>, sink: &dyn Sink) -> (Surface, Record) {
-        timed_note(sink, name, i, Stage::Surface, || self.page_inner(doc, name, i, g, sink), |(_, r)| if r.rule.is_empty() { format!("{:?}", r.action) } else { r.rule.clone() })
+        timed_note(
+            sink,
+            name,
+            i,
+            Stage::Surface,
+            || self.page_inner(doc, name, i, g, sink),
+            |(_, r)| if r.rule.is_empty() { format!("{:?}", r.action) } else { r.rule.clone() },
+        )
     }
 
     fn page_inner(&self, doc: &Doc, name: &str, i: u32, g: Result<Geometry, Failure>, sink: &dyn Sink) -> (Surface, Record) {
         let mut trace = vec![Step::new(doc.engine())];
-        let mut record = Record { doc: name.to_string(), surface: i, action: Action::Keep, rule: String::new(), outcome: "drawn".into(), signals: BTreeMap::new(), quality: Quality::default() };
+        let mut record = Record {
+            doc: name.to_string(),
+            surface: i,
+            action: Action::Keep,
+            rule: String::new(),
+            outcome: "drawn".into(),
+            signals: BTreeMap::new(),
+            quality: Quality::default(),
+        };
         let mut g = match g {
             Ok(g) => g,
             Err(f) => return self.missing(i, f, trace, record),
@@ -103,8 +117,6 @@ impl Engine<'_> {
                 trace.push(r.step());
             }
         }
-        // Una sola normalización para medir, juzgar con el léxico y, si la página queda como
-        // está, para la salida.
         let normal = timed(sink, name, i, Stage::Normalize, || normalize::surface(&g));
         record.signals = timed(sink, name, i, Stage::Signals, || {
             let mut m = signals::measure_with(&g, &normal).to_map();
@@ -121,26 +133,35 @@ impl Engine<'_> {
         trace.push(step);
         let mode = match action {
             Action::Keep => return self.drawn(i, normal, trace, record),
-            Action::Quarantine => return self.missing(i, Failure::new(Reason::Quarantined, "la política no confía en la superficie"), trace, record),
+            Action::Quarantine => {
+                return self.missing(i, Failure::new(Reason::Quarantined, "the policy does not trust the surface"), trace, record);
+            }
             Action::Ocr => Mode::Add,
             Action::OcrReplace => Mode::Replace,
         };
         let ocr = match &self.ocr {
             Ok(o) => o,
-            Err(e) => return self.missing(i, Failure::new(Reason::StrategyFailed, format!("sin OCR: {e}")), trace, record),
+            Err(e) => return self.missing(i, Failure::new(Reason::StrategyFailed, format!("no OCR: {e}")), trace, record),
         };
         let image = match timed(sink, name, i, Stage::Render, || doc.render(i, ocr.dpi())) {
             Ok(img) => img,
             Err(f) => return self.missing(i, f, trace, record),
         };
-        match timed_note(sink, name, i, Stage::Ocr, || ocr.read_oriented(&image), |r| r.as_ref().map_or_else(|e| e.clone(), |r| format!("{} palabras, girada {}", r.words.len(), r.turned * 90))) {
+        match timed_note(
+            sink,
+            name,
+            i,
+            Stage::Ocr,
+            || ocr.read_oriented(&image),
+            |r| r.as_ref().map_or_else(|e| e.to_string(), |r| format!("{} words, rotated {}", r.words.len(), r.turned * 90)),
+        ) {
             Ok(r) => {
                 trace.push(r.step(ocr));
                 tesseract::apply(&mut g, r.words, mode);
                 let normal = timed(sink, name, i, Stage::Normalize, || normalize::surface(&g));
                 self.drawn(i, normal, trace, record)
             }
-            Err(e) => self.missing(i, Failure::new(Reason::StrategyFailed, e), trace, record),
+            Err(e) => self.missing(i, Failure::new(Reason::StrategyFailed, e.to_string()), trace, record),
         }
     }
 
@@ -158,12 +179,19 @@ impl Engine<'_> {
     }
 }
 
-/// Abre el documento cronometrando.
+/// Opens a document, emitting an `open` event.
 pub fn open<'a>(pdfium: &'a Pdfium, bytes: &[u8], name: &str, sink: &dyn Sink) -> Result<Doc<'a>, Failure> {
-    timed_note(sink, name, DOCUMENT, Stage::Open, || Doc::open(pdfium, bytes), |d| d.as_ref().map_or_else(|f| format!("{:?}", f.reason), |d| format!("{} páginas", d.pages())))
+    timed_note(
+        sink,
+        name,
+        DOCUMENT,
+        Stage::Open,
+        || Doc::open(pdfium, bytes),
+        |d| d.as_ref().map_or_else(|f| format!("{:?}", f.reason), |d| format!("{} pages", d.pages())),
+    )
 }
 
-pub fn quality(n: &Normal, lexicon: &Lexicon) -> Quality {
+pub(crate) fn quality(n: &Normal, lexicon: &Lexicon) -> Quality {
     let words: Vec<_> = n.words().collect();
     let ocr: Vec<f32> = words.iter().filter(|w| w.source == Source::Ocr).map(|w| w.confidence).collect();
     let c = lexicon.coverage(n);
@@ -178,36 +206,51 @@ pub fn quality(n: &Normal, lexicon: &Lexicon) -> Quality {
     }
 }
 
-/// Un importe: dígitos con separadores de miles, al menos cuatro, con o sin paréntesis.
+/// Whether a token is a number with grouping separators, such as `1,234.56` or `(1.234)`.
 pub fn is_amount(w: &str) -> bool {
     let body = w.trim_start_matches(['(', '-', '$']).trim_end_matches([')', ',', ';', '.']);
-    body.chars().filter(char::is_ascii_digit).count() >= 4 && body.contains(['.', ',']) && body.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') && body.starts_with(|c: char| c.is_ascii_digit())
+    body.chars().filter(char::is_ascii_digit).count() >= 4
+        && body.contains(['.', ','])
+        && body.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+        && body.starts_with(|c: char| c.is_ascii_digit())
 }
 
 fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// Una página que cambiaría de ruta con otra política.
+/// A surface whose route would change under another policy.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Change {
+    /// Document name.
     pub doc: String,
+    /// Surface index.
     pub surface: u32,
+    /// Action under the recorded policy.
     pub from: Action,
+    /// Action under the new policy.
     pub to: Action,
+    /// Rule under the recorded policy.
     pub from_rule: String,
+    /// Rule under the new policy.
     pub to_rule: String,
 }
 
-/// El laboratorio de políticas: con las señales guardadas, qué páginas cambiarían de ruta con
-/// `policy`. No corre ninguna estrategia: es instantáneo.
+/// Re-evaluates recorded signals under `policy`, without reading anything again.
 pub fn lab(policy: &Policy, records: &[Record]) -> Vec<Change> {
     records
         .iter()
         .filter(|r| !r.signals.is_empty())
         .filter_map(|r| {
             let (to, to_rule) = policy.route(&r.signals);
-            (to != r.action || to_rule != r.rule).then(|| Change { doc: r.doc.clone(), surface: r.surface, from: r.action, to, from_rule: r.rule.clone(), to_rule })
+            (to != r.action || to_rule != r.rule).then(|| Change {
+                doc: r.doc.clone(),
+                surface: r.surface,
+                from: r.action,
+                to,
+                from_rule: r.rule.clone(),
+                to_rule,
+            })
         })
         .collect()
 }
@@ -237,9 +280,10 @@ mod tests {
             signals: BTreeMap::from([("glyphs".to_string(), glyphs), ("image_cover".to_string(), 0.9)]),
             quality: Quality::default(),
         };
-        let records = [rec(0.0, Action::Ocr, "escaneo"), rec(500.0, Action::Keep, "")];
-        assert!(lab(&Policy::default(), &records).is_empty(), "la misma política no cambia nada");
-        let stricter: Policy = serde_json::from_str(r#"{"rules": [{"name": "todo", "when": [["image_cover", ">", 0.5]], "then": "ocr_replace"}]}"#).unwrap();
+        let records = [rec(0.0, Action::Ocr, "scan"), rec(500.0, Action::Keep, "")];
+        assert!(lab(&Policy::default(), &records).is_empty(), "the same policy changes nothing");
+        let stricter: Policy =
+            serde_json::from_str(r#"{"rules": [{"name": "all", "when": [["image_cover", ">", 0.5]], "then": "ocr_replace"}]}"#).unwrap();
         let changes = lab(&stricter, &records);
         assert_eq!(changes.len(), 2);
         assert_eq!((changes[1].from, changes[1].to), (Action::Keep, Action::OcrReplace));

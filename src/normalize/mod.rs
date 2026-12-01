@@ -1,15 +1,9 @@
-//! Normalización: de la geometría de una superficie a palabras y líneas.
-//!
-//! Solo geometría: no arma bloques, no detecta tablas ni títulos, no usa el idioma y no
-//! corrige texto. Lo que descarta es geométrico: el texto invisible que no está sobre una
-//! imagen (una capa de OCR huérfana), la negrita falsa (el mismo glifo dibujado dos veces) y
-//! los glifos vacíos. Las decisiones de corte viven en [`words`].
-
+/// Building blocks of [`surface`]: reading-angle groups, lines and words.
 pub mod words;
 
 use crate::ir::{Geometry, Line, Normal, Word};
 
-/// La superficie normalizada.
+/// Groups a surface's glyphs into words and lines, per reading angle.
 pub fn surface(g: &Geometry) -> Normal {
     let mut lines = Vec::new();
     for (angle, glyphs) in words::readable(g) {
@@ -18,20 +12,38 @@ pub fn surface(g: &Geometry) -> Normal {
             let words: Vec<Word> = l
                 .words
                 .into_iter()
-                .map(|w| Word { text: w.text, bbox: w.bbox, size: w.size, font: w.font, bold: w.bold, italic: w.italic, color: w.color, source: w.source, confidence: w.confidence })
+                .map(|w| Word {
+                    text: w.text,
+                    bbox: w.bbox,
+                    size: w.size,
+                    font: w.font,
+                    bold: w.bold,
+                    italic: w.italic,
+                    color: w.color,
+                    source: w.source,
+                    confidence: w.confidence,
+                })
                 .collect();
             if !words.is_empty() {
                 lines.push(Line { angle, baseline: l.baseline, bbox, words });
             }
         }
     }
-    Normal { width: g.width, height: g.height, lines, strokes: g.strokes.clone(), fills: g.fills.clone(), images: g.images.clone(), links: g.links.clone() }
+    Normal {
+        width: g.width,
+        height: g.height,
+        lines,
+        strokes: g.strokes.clone(),
+        fills: g.fills.clone(),
+        images: g.images.clone(),
+        links: g.links.clone(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BBox, Glyph, RenderMode, Source, BLACK};
+    use crate::ir::{BBox, BLACK, Glyph, RenderMode, Source};
 
     fn glyph(text: &str, x0: f32, y1: f32) -> Glyph {
         Glyph {
@@ -79,7 +91,7 @@ mod tests {
             let b = l.on_surface(&l.words[0].bbox);
             let want = g.glyphs[0].bbox;
             for (got, want) in [(b.x0, want.x0), (b.y0, want.y0), (b.x1, want.x1), (b.y1, want.y1)] {
-                assert!((got - want).abs() < 1e-3, "ángulo {angle}: {b:?}");
+                assert!((got - want).abs() < 1e-3, "angle {angle}: {b:?}");
             }
         }
     }

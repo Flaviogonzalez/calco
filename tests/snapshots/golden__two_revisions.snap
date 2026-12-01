@@ -1,0 +1,109 @@
+---
+source: tests/golden.rs
+expression: "read(stringify! (two_revisions), & append_page_update(minimal_pdf(\"\")))"
+---
+{
+  "info": {
+    "author": "",
+    "created": "",
+    "keywords": "",
+    "producers": [],
+    "subject": "",
+    "title": ""
+  },
+  "surfaces": [
+    {
+      "index": 0,
+      "outcome": {
+        "kind": "drawn",
+        "normal": {
+          "fills": [],
+          "height": 200.0,
+          "images": [],
+          "lines": [],
+          "links": [],
+          "strokes": [],
+          "width": 200.0
+        }
+      },
+      "trace": [
+        {
+          "accepted": true,
+          "by": "[pdfium]",
+          "measures": {},
+          "note": ""
+        },
+        {
+          "accepted": true,
+          "by": "policy",
+          "measures": {
+            "chars_per_object": 0.0,
+            "collided_glyphs": 0.0,
+            "control": 0.0,
+            "control_ratio": 0.0,
+            "glyphs": 0.0,
+            "image_cover": 0.0,
+            "invisible": 0.0,
+            "letter_ratio": 0.0,
+            "letter_words": 0.0,
+            "strokes": 0.0,
+            "symbol_ratio": 0.0,
+            "symbol_words": 0.0,
+            "text_objects": 0.0,
+            "unmapped": 0.0,
+            "unmapped_ratio": 0.0,
+            "words": 0.0
+          },
+          "note": "no rule"
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "outcome": {
+        "kind": "drawn",
+        "normal": {
+          "fills": [],
+          "height": 200.0,
+          "images": [],
+          "lines": [],
+          "links": [],
+          "strokes": [],
+          "width": 200.0
+        }
+      },
+      "trace": [
+        {
+          "accepted": true,
+          "by": "[pdfium]",
+          "measures": {},
+          "note": ""
+        },
+        {
+          "accepted": true,
+          "by": "policy",
+          "measures": {
+            "chars_per_object": 0.0,
+            "collided_glyphs": 0.0,
+            "control": 0.0,
+            "control_ratio": 0.0,
+            "glyphs": 0.0,
+            "image_cover": 0.0,
+            "invisible": 0.0,
+            "letter_ratio": 0.0,
+            "letter_words": 0.0,
+            "strokes": 0.0,
+            "symbol_ratio": 0.0,
+            "symbol_words": 0.0,
+            "text_objects": 0.0,
+            "unmapped": 0.0,
+            "unmapped_ratio": 0.0,
+            "words": 0.0
+          },
+          "note": "no rule"
+        }
+      ]
+    }
+  ],
+  "version": 2
+}

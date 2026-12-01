@@ -1,0 +1,106 @@
+---
+source: tests/golden.rs
+expression: "read(stringify! (link), & pdf_with_link(\"https://example.com\"))"
+---
+{
+  "info": {
+    "author": "",
+    "created": "",
+    "keywords": "",
+    "producers": [],
+    "subject": "",
+    "title": ""
+  },
+  "surfaces": [
+    {
+      "index": 0,
+      "outcome": {
+        "kind": "drawn",
+        "normal": {
+          "fills": [],
+          "height": 200.0,
+          "images": [],
+          "lines": [
+            {
+              "angle": 0.0,
+              "baseline": 107.53,
+              "bbox": {
+                "x0": 12.0,
+                "x1": 36.67,
+                "y0": 94.14,
+                "y1": 107.53
+              },
+              "words": [
+                {
+                  "bbox": {
+                    "x0": 12.0,
+                    "x1": 36.67,
+                    "y0": 94.14,
+                    "y1": 107.53
+                  },
+                  "bold": false,
+                  "color": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "confidence": 1.0,
+                  "font": "Helvetica",
+                  "italic": false,
+                  "size": 12.0,
+                  "source": "native",
+                  "text": "ABC"
+                }
+              ]
+            }
+          ],
+          "links": [
+            {
+              "bbox": {
+                "x0": 10.0,
+                "x1": 110.0,
+                "y0": 90.0,
+                "y1": 110.0
+              },
+              "uri": "https://example.com"
+            }
+          ],
+          "strokes": [],
+          "width": 200.0
+        }
+      },
+      "trace": [
+        {
+          "accepted": true,
+          "by": "[pdfium]",
+          "measures": {},
+          "note": ""
+        },
+        {
+          "accepted": true,
+          "by": "policy",
+          "measures": {
+            "chars_per_object": 3.0,
+            "collided_glyphs": 0.0,
+            "control": 0.0,
+            "control_ratio": 0.0,
+            "glyphs": 3.0,
+            "image_cover": 0.0,
+            "invisible": 0.0,
+            "letter_ratio": 1.0,
+            "letter_words": 1.0,
+            "strokes": 0.0,
+            "symbol_ratio": 0.0,
+            "symbol_words": 0.0,
+            "text_objects": 1.0,
+            "unmapped": 0.0,
+            "unmapped_ratio": 0.0,
+            "words": 1.0
+          },
+          "note": "no rule"
+        }
+      ]
+    }
+  ],
+  "version": 2
+}

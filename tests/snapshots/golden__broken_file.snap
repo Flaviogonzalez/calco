@@ -1,0 +1,8 @@
+---
+source: tests/golden.rs
+expression: "read(stringify! (broken_file), & b\"%PDF-1.4\\nthis is not a pdf\".to_vec())"
+---
+{
+  "detail": "PdfiumLibraryInternalError(FormatError)",
+  "reason": "broken_file"
+}

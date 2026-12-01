@@ -1,29 +1,16 @@
-//! Geometría cruda de una página con pdfium, en la forma de [`Geometry`].
-//!
-//! pdfium da los glifos y objetos en el espacio de usuario del PDF (sin `/Rotate`, con el
-//! origen de la MediaBox), pero el tamaño de página ya rotado. `Space` lleva todo al espacio
-//! de visualización que define la IR.
-
 use crate::ir::{BBox, BLACK, Fill, Geometry, Glyph, ImageBox, LinkBox, RenderMode, Rgba, Source, Stroke};
 use pdfium_render::prelude::*;
 use std::collections::HashMap;
 
-/// Un trazo cuenta como raya o borde si es fino en alguna dirección (en puntos).
 const THIN: f32 = 2.5;
-/// Medio grosor que se le da a un tramo de línea de un path, en puntos.
 const LINE: f32 = 0.25;
-/// Margen para que los puntos de un path caigan en su caja, en puntos (el grosor del trazo).
 const SLACK: f32 = 3.0;
-/// Un relleno que cubre más que esto de la página es un fondo y no se guarda.
 const BACKGROUND: f32 = 0.9;
 
-/// Del espacio de usuario del PDF al de visualización: origen arriba a la izquierda de la
-/// caja visible, `y` hacia abajo, con `/Rotate` aplicado en sentido horario.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Space {
     llx: f32,
     lly: f32,
-    /// Tamaño de la caja visible antes de rotar.
     w: f32,
     h: f32,
     rotation: u16,
@@ -34,7 +21,6 @@ impl Space {
         Space { llx: visible.left().value, lly: visible.bottom().value, w: visible.width().value, h: visible.height().value, rotation }
     }
 
-    /// Tamaño visible (ancho, alto) después de rotar.
     pub(crate) fn size(&self) -> (f32, f32) {
         if self.rotation % 180 == 90 { (self.h, self.w) } else { (self.w, self.h) }
     }
@@ -65,7 +51,6 @@ fn rotation_degrees(r: PdfPageRenderRotation) -> u16 {
     }
 }
 
-/// Lo que se sabe de un glifo por el objeto de texto que lo dibuja.
 #[derive(Clone, Copy)]
 struct FromObject {
     mode: RenderMode,
@@ -82,12 +67,10 @@ struct Walk<'t> {
     images: Vec<ImageBox>,
 }
 
-/// El color del objeto; [`BLACK`] si pdfium no lo da.
 fn rgba(c: Result<PdfColor, PdfiumError>) -> Rgba {
     c.ok().map_or(BLACK, |k| [k.red(), k.green(), k.blue(), k.alpha()])
 }
 
-/// ¿El path es un rectángulo alineado a los ejes? Solo move/line y dos valores de x y de y.
 fn is_axis_rect(p: &PdfPagePathObject) -> bool {
     let segs = p.segments();
     if segs.len() > 6 {
@@ -107,7 +90,6 @@ fn is_axis_rect(p: &PdfPagePathObject) -> bool {
     xs.len() == 2 && ys.len() == 2
 }
 
-/// Cuántos valores distintos (a una centésima) hay.
 fn distinct(vs: impl Iterator<Item = f32>) -> usize {
     let mut out: Vec<f32> = Vec::new();
     for v in vs {
@@ -118,9 +100,6 @@ fn distinct(vs: impl Iterator<Item = f32>) -> usize {
     out.len()
 }
 
-/// Los subtrayectos rectos de un path (sin curvas), con sus puntos en el espacio de usuario de
-/// la página. Si los puntos transformados no caen en la caja que da pdfium (un path dentro de
-/// un form con otra matriz), no se arriesga: ninguno.
 fn subpaths(p: &PdfPagePathObject, bounds: &PdfRect) -> Vec<Vec<(f32, f32)>> {
     let Ok(m) = p.matrix() else { return vec![] };
     let mut out: Vec<Vec<(f32, f32)>> = Vec::new();
@@ -142,7 +121,10 @@ fn subpaths(p: &PdfPagePathObject, bounds: &PdfRect) -> Vec<Vec<(f32, f32)>> {
             },
             _ => curved = true,
         }
-        if s.is_close() && let Some(sub) = out.last_mut() && let Some(&first) = sub.first() {
+        if s.is_close()
+            && let Some(sub) = out.last_mut()
+            && let Some(&first) = sub.first()
+        {
             sub.push(first);
         }
     }
@@ -150,12 +132,16 @@ fn subpaths(p: &PdfPagePathObject, bounds: &PdfRect) -> Vec<Vec<(f32, f32)>> {
         out.pop();
     }
     let all: Vec<&(f32, f32)> = out.iter().flatten().collect();
-    let fits = all.iter().all(|(x, y)| *x >= bounds.left().value - SLACK && *x <= bounds.right().value + SLACK && *y >= bounds.bottom().value - SLACK && *y <= bounds.top().value + SLACK);
+    let fits = all.iter().all(|(x, y)| {
+        *x >= bounds.left().value - SLACK
+            && *x <= bounds.right().value + SLACK
+            && *y >= bounds.bottom().value - SLACK
+            && *y <= bounds.top().value + SLACK
+    });
     if fits { out.into_iter().filter(|s| s.len() >= 2).collect() } else { vec![] }
 }
 
 impl Walk<'_> {
-    /// Recorre objetos, entrando en form XObjects a cualquier profundidad.
     fn visit(&mut self, obj: &PdfPageObject) {
         match obj {
             PdfPageObject::Text(t) => {
@@ -178,8 +164,6 @@ impl Walk<'_> {
                 } else if filled && b.area() < BACKGROUND * self.page_area && is_axis_rect(p) {
                     self.fills.push(Fill { bbox: b, color: rgba(p.fill_color()) });
                 } else {
-                    // Un path con varios subtrayectos: Excel y otros dibujan los bordes de una
-                    // fila entera (rectángulos finos) o una grilla (líneas) como un solo objeto.
                     for pts in subpaths(p, &q.to_rect()) {
                         let pts: Vec<(f32, f32)> = pts.into_iter().map(|(x, y)| self.space.point(x, y)).collect();
                         let bb = round_box(BBox {
@@ -190,15 +174,24 @@ impl Walk<'_> {
                         });
                         let rect = distinct(pts.iter().map(|p| p.0)) == 2 && distinct(pts.iter().map(|p| p.1)) == 2;
                         if rect && filled && (bb.height() <= THIN || bb.width() <= THIN) {
-                            self.strokes.push(Stroke { bbox: bb, horizontal: bb.height() <= bb.width(), filled: true, color: rgba(p.fill_color()) });
+                            self.strokes.push(Stroke {
+                                bbox: bb,
+                                horizontal: bb.height() <= bb.width(),
+                                filled: true,
+                                color: rgba(p.fill_color()),
+                            });
                         } else if rect && filled && bb.area() < BACKGROUND * self.page_area {
                             self.fills.push(Fill { bbox: bb, color: rgba(p.fill_color()) });
                         } else if stroked {
-                            // Cada tramo recto, horizontal o vertical, es un trazo.
                             for w in pts.windows(2) {
                                 let ((ax, ay), (bx, by)) = (w[0], w[1]);
                                 if (ax - bx).abs() < 0.01 || (ay - by).abs() < 0.01 {
-                                    let seg = round_box(BBox { x0: ax.min(bx) - LINE, y0: ay.min(by) - LINE, x1: ax.max(bx) + LINE, y1: ay.max(by) + LINE });
+                                    let seg = round_box(BBox {
+                                        x0: ax.min(bx) - LINE,
+                                        y0: ay.min(by) - LINE,
+                                        x1: ax.max(bx) + LINE,
+                                        y1: ay.max(by) + LINE,
+                                    });
                                     self.strokes.push(Stroke { bbox: seg, horizontal: seg.height() <= seg.width(), filled: false, color });
                                 }
                             }
@@ -247,7 +240,6 @@ fn weight(w: PdfFontWeight) -> u16 {
     }
 }
 
-/// Redondea a centésimas de punto: más precisión no existe en la práctica y agranda la IR.
 fn r2(v: f32) -> f32 {
     (v * 100.0).round() / 100.0
 }
@@ -256,17 +248,12 @@ fn round_box(b: BBox) -> BBox {
     BBox { x0: r2(b.x0), y0: r2(b.y0), x1: r2(b.x1), y1: r2(b.y1) }
 }
 
-/// Ángulo de pdfium (grados, horario en el espacio de usuario) llevado al de visualización,
-/// redondeado a décimas y en [0, 360).
 fn display_angle(pdfium_degrees: f32, rotation: u16) -> f32 {
     let a = (pdfium_degrees + rotation as f32).rem_euclid(360.0);
     let a = (a * 10.0).round() / 10.0;
     if a >= 360.0 { 0.0 } else { a }
 }
 
-/// Lo que dice el nombre de la fuente manda: el peso que informa el PDF no es confiable
-/// (pdfium da 740 para Times-Roman, 615 para Arial-BoldMT y miles para las fuentes CID). El
-/// peso solo decide cuando el nombre no dice nada (`CIDFont+F3`, `F1`) y es un peso posible.
 fn bold(font: &str, weight: Option<u16>) -> bool {
     let name = font.to_lowercase();
     if ["bold", "black", "heavy", "semibold", "demi"].iter().any(|k| name.contains(k)) {
@@ -275,14 +262,13 @@ fn bold(font: &str, weight: Option<u16>) -> bool {
     generic_font(font) && weight.is_some_and(|w| (600..=1000).contains(&w))
 }
 
-/// Un nombre de fuente que no dice la familia: `CIDFont+F3`, `F1`, `T1_0`.
 fn generic_font(font: &str) -> bool {
     let name = font.split_once('+').map_or(font, |(_, rest)| rest);
     let mut chars = name.chars();
-    name.starts_with("CIDFont") || (chars.next().is_some_and(|c| c.is_ascii_uppercase()) && chars.all(|c| c.is_ascii_digit() || c == '_') && name.len() <= 5)
+    name.starts_with("CIDFont")
+        || (chars.next().is_some_and(|c| c.is_ascii_uppercase()) && chars.all(|c| c.is_ascii_digit() || c == '_') && name.len() <= 5)
 }
 
-/// La geometría cruda de la página, con sus vínculos (leídos con lopdf, ver `links`).
 pub(crate) fn extract(page: &PdfPage, links: &[super::links::Link]) -> Result<Geometry, PdfiumError> {
     let rotation = rotation_degrees(page.rotation()?);
     let visible = page.boundaries().crop().or_else(|_| page.boundaries().media())?.bounds;
@@ -308,12 +294,10 @@ pub(crate) fn extract(page: &PdfPage, links: &[super::links::Link]) -> Result<Ge
     g.rotation = rotation;
     g.text_objects = walk.next_object;
     for c in text.chars().iter() {
-        // Los espacios y saltos que pdfium inventa por heurística no están en el PDF.
         if c.is_generated().unwrap_or(false) {
             continue;
         }
         let Some(ch) = c.unicode_string() else { continue };
-        // Los espacios reales sí quedan: el PDF los dibuja y separan palabras.
         if ch == "\r" || ch == "\n" {
             continue;
         }
@@ -359,18 +343,15 @@ mod tests {
     fn unrotated_flips_y_and_removes_box_offset() {
         let s = space(10.0, 20.0, 100.0, 200.0, 0);
         assert_eq!(s.size(), (100.0, 200.0));
-        assert_eq!(s.point(10.0, 220.0), (0.0, 0.0), "esquina superior izquierda");
-        assert_eq!(s.point(110.0, 20.0), (100.0, 200.0), "esquina inferior derecha");
+        assert_eq!(s.point(10.0, 220.0), (0.0, 0.0), "top-left corner");
+        assert_eq!(s.point(110.0, 20.0), (100.0, 200.0), "bottom-right corner");
     }
 
     #[test]
     fn rotate_90_turns_portrait_media_into_landscape() {
-        // MediaBox vertical; /Rotate 90 la muestra apaisada.
         let s = space(0.0, 0.0, 595.0, 842.0, 90);
         assert_eq!(s.size(), (842.0, 595.0));
-        // La esquina inferior izquierda del espacio de usuario queda arriba a la izquierda.
         assert_eq!(s.point(0.0, 0.0), (0.0, 0.0));
-        // La superior izquierda gira a la superior derecha.
         assert_eq!(s.point(0.0, 842.0), (842.0, 0.0));
     }
 

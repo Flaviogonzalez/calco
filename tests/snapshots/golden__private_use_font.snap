@@ -1,0 +1,56 @@
+---
+source: tests/golden.rs
+expression: "read(stringify! (private_use_font), &\npdf_with_to_unicode(PRIVATE_USE_TO_UNICODE))"
+---
+{
+  "info": {
+    "author": "",
+    "created": "",
+    "keywords": "",
+    "producers": [],
+    "subject": "",
+    "title": ""
+  },
+  "surfaces": [
+    {
+      "index": 0,
+      "outcome": {
+        "detail": "no OCR: not found: OCR is disabled in golden tests",
+        "kind": "missing",
+        "reason": "strategy_failed"
+      },
+      "trace": [
+        {
+          "accepted": true,
+          "by": "[pdfium]",
+          "measures": {},
+          "note": ""
+        },
+        {
+          "accepted": true,
+          "by": "policy",
+          "measures": {
+            "chars_per_object": 32.0,
+            "collided_glyphs": 0.0,
+            "control": 0.0,
+            "control_ratio": 0.0,
+            "glyphs": 32.0,
+            "image_cover": 0.0,
+            "invisible": 0.0,
+            "letter_ratio": 0.0,
+            "letter_words": 0.0,
+            "strokes": 0.0,
+            "symbol_ratio": 1.0,
+            "symbol_words": 1.0,
+            "text_objects": 1.0,
+            "unmapped": 32.0,
+            "unmapped_ratio": 1.0,
+            "words": 1.0
+          },
+          "note": "no_unicode → OcrReplace"
+        }
+      ]
+    }
+  ],
+  "version": 2
+}

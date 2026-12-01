@@ -1,25 +1,25 @@
 [package]
-name = "instant-layer"
-description = "Herramientas para llevar documentos a glifos confiables: extracción, señales, reparación, OCR y normalización. Sin política: el flujo decide."
+name = "calco"
+description = "Tools for turning documents into trustworthy glyphs: extraction, signals, repair, OCR and normalization. No policy: your flow decides."
 version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
+rust-version = "1.88"
+repository = "https://github.com/Flaviogonzalez/calco"
+readme = "README.md"
+keywords = ["pdf", "ocr", "tesseract", "pdfium", "extraction"]
+categories = ["text-processing", "parser-implementations"]
+exclude = ["/bench", "/vendor/pdfium", "/vendor/tessdata*", "/.claude"]
 
 [features]
-# El pack: lo que hace falta para leer PDFs con OCR y los helpers para recorrerlos.
 default = ["pdf", "tesseract", "helpers"]
-# pdfium (vendor/pdfium o $PDFIUM_LIB_DIR) y lopdf para lo que pdfium no expone.
 pdf = ["dep:pdfium-render", "dep:lopdf"]
-# Tesseract como proceso externo (instalado aparte).
 tesseract = ["dep:sha2"]
 zip = ["dep:zip"]
-# Paralelismo y recorrido de páginas: comodidades, nunca decisiones.
 helpers = []
-# Depuración visual: superficies con sus palabras encima, en PNG.
 debug = ["dep:flate2"]
-# Política declarativa (reglas en JSON), el runner que la aplica, el benchmark, el visor y el
-# servidor: el binario.
-cli = ["helpers", "pdf", "tesseract", "zip", "debug", "dep:serde_yaml_ng"]
+policy = ["helpers", "pdf", "tesseract"]
+cli = ["policy", "zip", "debug", "dep:serde_yaml_ng"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -33,18 +33,17 @@ serde_yaml_ng = { version = "0.10", optional = true }
 flate2 = { version = "1", optional = true }
 
 [dev-dependencies]
+insta = { version = "1", features = ["json", "redactions"] }
 zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [[bin]]
-name = "instant-layer"
-path = "src/bin/instant-layer/main.rs"
+name = "calco"
+path = "src/bin/calco/main.rs"
 required-features = ["cli"]
 
 [[example]]
-name = "cnv"
-path = "examples/cnv/main.rs"
-required-features = ["pdf", "tesseract", "helpers"]
+name = "basic"
+required-features = ["pdf", "tesseract"]
 
 [lints.clippy]
-# Failure viaja en Vec<Result<_, Failure>>, fuera de caminos calientes.
 result_large_err = "allow"

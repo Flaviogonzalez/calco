@@ -1,31 +1,25 @@
-//! Revisiones incrementales.
-//!
-//! Cada revisión termina en `startxref N %%EOF`, con N apuntando a su tabla (o stream) de
-//! referencias. Contar `%%EOF` no alcanza: un PDF linealizado trae uno extra después de la
-//! sección de la primera página, y ese lleva `startxref 0` (anexo F de ISO 32000).
-//! Entonces un `%%EOF` cierra una revisión solo si su `startxref` apunta a un xref real.
-
 use crate::find;
 
+/// Where each incremental-update revision of a PDF ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Revisions {
-    /// Fin (exclusivo, con el salto de línea final) de cada revisión, en orden.
+    /// Byte offset just past each revision's `%%EOF`.
     pub ends: Vec<usize>,
 }
 
 impl Revisions {
-    /// Cantidad de actualizaciones incrementales sobre el documento original.
+    /// Number of incremental updates after the original.
     pub fn updates(&self) -> usize {
         self.ends.len().saturating_sub(1)
     }
 
-    /// Los bytes del documento original (sin las actualizaciones), si las hubo. Un PDF firmado
-    /// es el original más una actualización que no cambia el contenido.
+    /// The original revision's bytes, if the file was updated.
     pub fn original<'b>(&self, bytes: &'b [u8]) -> Option<&'b [u8]> {
         (self.updates() > 0).then(|| &bytes[..self.ends[0]])
     }
 }
 
+/// Finds revision boundaries in a PDF.
 pub fn revisions(bytes: &[u8]) -> Revisions {
     let mut ends = Vec::new();
     let mut from = 0;
@@ -39,17 +33,14 @@ pub fn revisions(bytes: &[u8]) -> Revisions {
     Revisions { ends }
 }
 
-/// ¿El `%%EOF` en `at` cierra una revisión? Busca `startxref` en los bytes anteriores.
 fn closes_revision(bytes: &[u8], at: usize) -> bool {
     let window = &bytes[at.saturating_sub(64)..at];
     let Some(sx) = rfind(window, b"startxref") else { return false };
     let num: String = window[sx + 9..].iter().map(|&b| b as char).filter(|c| !c.is_whitespace()).collect();
     let Ok(offset) = num.parse::<usize>() else { return false };
-    // offset 0: sección de primera página de un PDF linealizado, no una revisión.
     offset > 0 && offset < at && points_to_xref(&bytes[offset..at])
 }
 
-/// Una tabla clásica (`xref`) o un xref stream (`N G obj`).
 fn points_to_xref(b: &[u8]) -> bool {
     let b = trim_start(b);
     if b.starts_with(b"xref") {
@@ -109,7 +100,7 @@ mod tests {
 
     #[test]
     fn eof_inside_content_without_startxref_is_ignored() {
-        let pdf = minimal_pdf("% comentario con %%EOF adentro\n");
+        let pdf = minimal_pdf("% comment with %%EOF inside\n");
         assert_eq!(revisions(&pdf).updates(), 0);
     }
 }

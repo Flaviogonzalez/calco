@@ -1,56 +1,64 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Geometry",
+  "description": "Everything extracted from one surface, before normalization.",
   "type": "object",
   "properties": {
     "fills": {
+      "description": "Filled areas.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/Fill"
       }
     },
     "glyphs": {
+      "description": "Glyphs in content-stream order.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/Glyph"
       }
     },
     "height": {
+      "description": "Page height in points.",
       "type": "number",
       "format": "float"
     },
     "images": {
+      "description": "Image placements.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/ImageBox"
       }
     },
     "links": {
+      "description": "Link annotations.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/LinkBox"
       }
     },
     "rotation": {
-      "description": "`/Rotate` que se aplicó para llegar al espacio de visualización (0, 90, 180, 270).",
+      "description": "`/Rotate` applied to reach display space (0, 90, 180, 270).",
       "type": "integer",
       "format": "uint16",
       "maximum": 65535,
       "minimum": 0
     },
     "strokes": {
+      "description": "Strokes and thin rectangles.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/Stroke"
       }
     },
     "text_objects": {
-      "description": "Objetos de texto de la página (≈ operadores `Tj`/`TJ`), dibujen o no algún glifo.",
+      "description": "Text objects on the page (≈ `Tj`/`TJ` operators), whether or not they draw a glyph.",
       "type": "integer",
       "format": "uint32",
       "minimum": 0
     },
     "width": {
+      "description": "Page width in points.",
       "type": "number",
       "format": "float"
     }
@@ -68,21 +76,26 @@
   ],
   "$defs": {
     "BBox": {
+      "description": "An axis-aligned box in points, origin top-left.",
       "type": "object",
       "properties": {
         "x0": {
+          "description": "Left edge.",
           "type": "number",
           "format": "float"
         },
         "x1": {
+          "description": "Right edge.",
           "type": "number",
           "format": "float"
         },
         "y0": {
+          "description": "Top edge.",
           "type": "number",
           "format": "float"
         },
         "y1": {
+          "description": "Bottom edge.",
           "type": "number",
           "format": "float"
         }
@@ -95,13 +108,15 @@
       ]
     },
     "Fill": {
-      "description": "Rectángulo relleno que no es fino: sombreado de filas, recuadros, máscaras blancas que\ntapan contenido. Los que cubren casi toda la página (fondos) no se incluyen.",
+      "description": "Filled rectangle that is not thin: row shading, boxes, white masks over content.\nPage-sized backgrounds are excluded.",
       "type": "object",
       "properties": {
         "bbox": {
+          "description": "Bounding box.",
           "$ref": "#/$defs/BBox"
         },
         "color": {
+          "description": "Fill color.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -119,22 +134,24 @@
       ]
     },
     "Glyph": {
+      "description": "One glyph, or one OCR word.",
       "type": "object",
       "properties": {
         "angle": {
-          "description": "Grados en sentido horario respecto de la horizontal de lectura, en [0, 360).\n0 es texto normal; 90, texto que baja; 270, texto que sube (sellos, márgenes).",
+          "description": "Clockwise degrees from the reading horizontal, in [0, 360).\n0 is normal text; 90 runs downward; 270 runs upward (stamps, margins).",
           "type": "number",
           "format": "float"
         },
         "bbox": {
+          "description": "Bounding box.",
           "$ref": "#/$defs/BBox"
         },
         "bold": {
-          "description": "Lo resuelve quien extrae, con lo que sabe del formato (para un PDF, el nombre de la\nfuente manda sobre el peso declarado).",
+          "description": "Resolved by the extractor from format knowledge (for PDF, the font name wins over the declared weight).",
           "type": "boolean"
         },
         "color": {
-          "description": "[`BLACK`] si el archivo no lo declara.",
+          "description": "Opaque black when the file does not declare one.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -146,19 +163,20 @@
           "minItems": 4
         },
         "confidence": {
-          "description": "En [0, 1]: 1 para el texto nativo o reparado, la del modelo para el OCR.",
+          "description": "In [0, 1]: 1 for native or repaired text, the model's for OCR.",
           "type": "number",
           "format": "float"
         },
         "font": {
-          "description": "El nombre de la fuente como lo da el archivo; `ocr` para el OCR.",
+          "description": "Font name as given by the file; `ocr` for OCR.",
           "type": "string"
         },
         "italic": {
+          "description": "Whether the font is italic.",
           "type": "boolean"
         },
         "origin": {
-          "description": "Origen sobre la baseline.",
+          "description": "Origin on the baseline.",
           "type": "array",
           "maxItems": 2,
           "minItems": 2,
@@ -174,17 +192,20 @@
           ]
         },
         "render_mode": {
+          "description": "How the glyph is painted.",
           "$ref": "#/$defs/RenderMode"
         },
         "size": {
+          "description": "Font size in points.",
           "type": "number",
           "format": "float"
         },
         "source": {
+          "description": "Where the text came from.",
           "$ref": "#/$defs/Source"
         },
         "text": {
-          "description": "Un carácter para el texto nativo; la palabra entera para el OCR, que no sabe dónde\nempieza cada letra.",
+          "description": "One character for native text; the whole word for OCR, which does not know where each letter starts.",
           "type": "string"
         }
       },
@@ -204,10 +225,11 @@
       ]
     },
     "ImageBox": {
-      "description": "Dónde hay una imagen. Los píxeles no viajan: quien los necesite renderiza la superficie.",
+      "description": "Where an image is. Pixels are not included: render the surface if you need them.",
       "type": "object",
       "properties": {
         "bbox": {
+          "description": "Bounding box.",
           "$ref": "#/$defs/BBox"
         }
       },
@@ -216,13 +238,15 @@
       ]
     },
     "LinkBox": {
-      "description": "Una zona que lleva a una URL (una anotación de vínculo).",
+      "description": "An area that links to a URL (a link annotation).",
       "type": "object",
       "properties": {
         "bbox": {
+          "description": "Clickable area.",
           "$ref": "#/$defs/BBox"
         },
         "uri": {
+          "description": "Target URL.",
           "type": "string"
         }
       },
@@ -232,51 +256,65 @@
       ]
     },
     "RenderMode": {
+      "description": "How a glyph is painted (PDF text render mode).",
       "oneOf": [
         {
+          "description": "Filled: ordinary text.",
           "type": "string",
-          "enum": [
-            "fill",
-            "stroke",
-            "fill_stroke",
-            "clip"
-          ]
+          "const": "fill"
         },
         {
-          "description": "Modo 3: típico del OCR previo superpuesto a un escaneo.",
+          "description": "Stroked outline.",
+          "type": "string",
+          "const": "stroke"
+        },
+        {
+          "description": "Filled and stroked.",
+          "type": "string",
+          "const": "fill_stroke"
+        },
+        {
+          "description": "Render mode 3: typical of a prior OCR layer over a scan.",
           "type": "string",
           "const": "invisible"
+        },
+        {
+          "description": "Used only as a clipping path.",
+          "type": "string",
+          "const": "clip"
         }
       ]
     },
     "Source": {
-      "description": "De dónde salió el texto de un glifo.",
+      "description": "Where a glyph's text came from.",
       "oneOf": [
         {
-          "description": "La capa de texto del archivo, tal como la entrega.",
+          "description": "The file's text layer, as delivered.",
           "type": "string",
           "const": "native"
         },
         {
-          "description": "La capa de texto del archivo, corregida por una estrategia (por ejemplo, índices de\nglifo decodificados). La traza dice cuál.",
+          "description": "The file's text layer, corrected by a strategy (e.g. decoded glyph indices). The trace says which.",
           "type": "string",
           "const": "repaired"
         },
         {
-          "description": "Lo leyó un modelo (OCR).",
+          "description": "Read by a model (OCR).",
           "type": "string",
           "const": "ocr"
         }
       ]
     },
     "Stroke": {
-      "description": "Trazo o rectángulo fino: rayas de totales, bordes de celda.",
+      "description": "Stroke or thin rectangle: total rules, cell borders.",
       "type": "object",
       "properties": {
         "bbox": {
+          "description": "Bounding box.",
           "$ref": "#/$defs/BBox"
         },
         "color": {
+          "description": "Stroke or fill color.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -288,10 +326,11 @@
           "minItems": 4
         },
         "filled": {
-          "description": "Word dibuja los bordes como rectángulos rellenos; otros generadores los trazan.",
+          "description": "Word draws borders as filled rectangles; other generators stroke them.",
           "type": "boolean"
         },
         "horizontal": {
+          "description": "Whether the line runs horizontally.",
           "type": "boolean"
         }
       },

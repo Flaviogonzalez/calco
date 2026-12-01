@@ -1,10 +1,5 @@
-//! Los vínculos de cada página: las anotaciones `/Link` con una acción `/URI`, leídas con
-//! lopdf. pdfium también los enumera, pero su enumeración corrompe el estado de la librería
-//! cuando hay varios documentos abiertos a la vez; lopdf ya abre cada PDF para las fuentes.
-
 use lopdf::{Dictionary, Document, Object};
 
-/// `(caja en el espacio de usuario [x0, y0, x1, y1], URL)` de cada vínculo.
 pub type Link = ([f32; 4], String);
 
 fn deref<'a>(doc: &'a Document, o: &'a Object) -> Option<&'a Object> {
@@ -38,12 +33,12 @@ fn link(doc: &Document, annot: &Dictionary) -> Option<Link> {
         Object::String(s, _) => String::from_utf8_lossy(s).trim().to_string(),
         _ => return None,
     };
-    let rect: Vec<f32> = deref(doc, annot.get(b"Rect").ok()?)?.as_array().ok()?.iter().filter_map(|o| deref(doc, o).and_then(number)).collect();
+    let rect: Vec<f32> =
+        deref(doc, annot.get(b"Rect").ok()?)?.as_array().ok()?.iter().filter_map(|o| deref(doc, o).and_then(number)).collect();
     let [a, b, c, d] = rect[..] else { return None };
     (!uri.is_empty()).then_some(([a.min(c), b.min(d), a.max(c), b.max(d)], uri))
 }
 
-/// Los vínculos de cada página, en el orden de las páginas.
 pub fn uri_links(doc: &Document) -> Vec<Vec<Link>> {
     doc.get_pages()
         .into_values()
@@ -61,8 +56,8 @@ mod tests {
 
     #[test]
     fn uri_annotations_become_links() {
-        let pdf = crate::pdf::fixtures::pdf_with_link("https://www.cnv.gov.ar");
+        let pdf = crate::pdf::fixtures::pdf_with_link("https://example.com");
         let doc = Document::load_mem(&pdf).unwrap();
-        assert_eq!(uri_links(&doc), vec![vec![([10.0, 90.0, 110.0, 110.0], "https://www.cnv.gov.ar".to_string())]]);
+        assert_eq!(uri_links(&doc), vec![vec![([10.0, 90.0, 110.0, 110.0], "https://example.com".to_string())]]);
     }
 }

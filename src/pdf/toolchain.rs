@@ -1,7 +1,3 @@
-//! Cadena de herramientas: historial XMP, CreatorTool, Creator y Producer, de la más
-//! vieja a la más nueva y sin repetidos. Es solo una etiqueta para agrupar en el
-//! observatorio; ninguna etapa decide nada con ella.
-
 use crate::find;
 
 pub fn chain(bytes: &[u8], creator: Option<String>, producer: Option<String>) -> Vec<String> {
@@ -30,8 +26,6 @@ pub fn chain(bytes: &[u8], creator: Option<String>, producer: Option<String>) ->
     out
 }
 
-/// Paquetes XMP sin comprimir. Los que están dentro de streams comprimidos no se ven, y
-/// para una etiqueta eso alcanza: Producer y Creator ya vienen de pdfium.
 fn xmp_packets(bytes: &[u8]) -> Vec<&str> {
     let mut out = Vec::new();
     let mut from = 0;
@@ -46,7 +40,6 @@ fn xmp_packets(bytes: &[u8]) -> Vec<&str> {
     out
 }
 
-/// Valores de una propiedad XMP, como elemento (`<p>v</p>`) o como atributo (`p="v"`).
 fn values(xml: &str, prop: &str) -> Vec<String> {
     let mut out = Vec::new();
     let open = format!("<{prop}>");

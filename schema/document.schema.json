@@ -1,19 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Document",
+  "description": "A read document: declared metadata plus one surface per sheet.",
   "type": "object",
   "properties": {
     "info": {
+      "description": "What the file declares about itself.",
       "$ref": "#/$defs/Info"
     },
     "surfaces": {
-      "description": "En el orden del documento, una por superficie (hoja).",
+      "description": "In document order, one per surface (sheet).",
       "type": "array",
       "items": {
         "$ref": "#/$defs/Surface"
       }
     },
     "version": {
+      "description": "Contract version, [`VERSION`] when produced.",
       "type": "integer",
       "format": "uint32",
       "minimum": 0
@@ -26,21 +29,26 @@
   ],
   "$defs": {
     "BBox": {
+      "description": "An axis-aligned box in points, origin top-left.",
       "type": "object",
       "properties": {
         "x0": {
+          "description": "Left edge.",
           "type": "number",
           "format": "float"
         },
         "x1": {
+          "description": "Right edge.",
           "type": "number",
           "format": "float"
         },
         "y0": {
+          "description": "Top edge.",
           "type": "number",
           "format": "float"
         },
         "y1": {
+          "description": "Bottom edge.",
           "type": "number",
           "format": "float"
         }
@@ -53,13 +61,15 @@
       ]
     },
     "Fill": {
-      "description": "Rectángulo relleno que no es fino: sombreado de filas, recuadros, máscaras blancas que\ntapan contenido. Los que cubren casi toda la página (fondos) no se incluyen.",
+      "description": "Filled rectangle that is not thin: row shading, boxes, white masks over content.\nPage-sized backgrounds are excluded.",
       "type": "object",
       "properties": {
         "bbox": {
+          "description": "Bounding box.",
           "$ref": "#/$defs/BBox"
         },
         "color": {
+          "description": "Fill color.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -77,10 +87,11 @@
       ]
     },
     "ImageBox": {
-      "description": "Dónde hay una imagen. Los píxeles no viajan: quien los necesite renderiza la superficie.",
+      "description": "Where an image is. Pixels are not included: render the surface if you need them.",
       "type": "object",
       "properties": {
         "bbox": {
+          "description": "Bounding box.",
           "$ref": "#/$defs/BBox"
         }
       },
@@ -89,30 +100,34 @@
       ]
     },
     "Info": {
-      "description": "Propiedades que el archivo declara de sí mismo, tal como vienen; cadena vacía si no está.\nQuien las consuma decide si le sirven: un título como \"Microsoft Word - balance.docx\" no\nes un título.",
+      "description": "Properties the file declares about itself, verbatim; empty string when absent.\nConsumers decide whether to trust them: a title like \"Microsoft Word - balance.docx\" is not a title.",
       "type": "object",
       "properties": {
         "author": {
+          "description": "Declared author.",
           "type": "string"
         },
         "created": {
-          "description": "ISO 8601 (`2026-08-31`) si se pudo leer; si no, tal como viene.",
+          "description": "ISO 8601 (`2026-08-31`) when parseable; otherwise verbatim.",
           "type": "string"
         },
         "keywords": {
+          "description": "Declared keywords.",
           "type": "string"
         },
         "producers": {
-          "description": "Las herramientas que produjeron el archivo, de la más vieja a la más nueva (historial\nXMP, Creator, Producer). Es una etiqueta para agrupar, no para decidir.",
+          "description": "Tools that produced the file, oldest first (XMP history, Creator, Producer).\nA label for grouping, not for deciding.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "subject": {
+          "description": "Declared subject.",
           "type": "string"
         },
         "title": {
+          "description": "Declared title.",
           "type": "string"
         }
       },
@@ -126,22 +141,25 @@
       ]
     },
     "Line": {
+      "description": "One line of text at a single angle.",
       "type": "object",
       "properties": {
         "angle": {
-          "description": "Grados en sentido horario, como en `Glyph::angle`: 0, 90, 180 o 270 en la práctica.",
+          "description": "Clockwise degrees, as in `Glyph::angle`: 0, 90, 180 or 270 in practice.",
           "type": "number",
           "format": "float"
         },
         "baseline": {
+          "description": "Baseline position in the reading frame.",
           "type": "number",
           "format": "float"
         },
         "bbox": {
+          "description": "Bounding box in the reading frame.",
           "$ref": "#/$defs/BBox"
         },
         "words": {
-          "description": "De izquierda a derecha en el marco de lectura.",
+          "description": "Left to right in the reading frame.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Word"
@@ -156,13 +174,15 @@
       ]
     },
     "LinkBox": {
-      "description": "Una zona que lleva a una URL (una anotación de vínculo).",
+      "description": "An area that links to a URL (a link annotation).",
       "type": "object",
       "properties": {
         "bbox": {
+          "description": "Clickable area.",
           "$ref": "#/$defs/BBox"
         },
         "uri": {
+          "description": "Target URL.",
           "type": "string"
         }
       },
@@ -172,44 +192,51 @@
       ]
     },
     "Normal": {
+      "description": "A surface normalized into lines and words.",
       "type": "object",
       "properties": {
         "fills": {
+          "description": "Filled areas.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Fill"
           }
         },
         "height": {
+          "description": "Page height in points.",
           "type": "number",
           "format": "float"
         },
         "images": {
+          "description": "Image placements.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ImageBox"
           }
         },
         "lines": {
-          "description": "De arriba hacia abajo dentro de cada ángulo; los ángulos, de menor a mayor.",
+          "description": "Top to bottom within each angle; angles ascending.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Line"
           }
         },
         "links": {
+          "description": "Link annotations.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/LinkBox"
           }
         },
         "strokes": {
+          "description": "Strokes and thin rectangles.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Stroke"
           }
         },
         "width": {
+          "description": "Page width in points.",
           "type": "number",
           "format": "float"
         }
@@ -225,8 +252,10 @@
       ]
     },
     "Outcome": {
+      "description": "What came out of reading a surface.",
       "oneOf": [
         {
+          "description": "Read and normalized.",
           "type": "object",
           "properties": {
             "kind": {
@@ -234,6 +263,7 @@
               "const": "drawn"
             },
             "normal": {
+              "description": "The normalized content.",
               "$ref": "#/$defs/Normal"
             }
           },
@@ -243,10 +273,11 @@
           ]
         },
         {
-          "description": "No se pudo dibujar, o el flujo decidió no confiar en ella.",
+          "description": "Could not be drawn, or the pipeline chose not to trust it.",
           "type": "object",
           "properties": {
             "detail": {
+              "description": "Details for humans.",
               "type": "string"
             },
             "kind": {
@@ -254,6 +285,7 @@
               "const": "missing"
             },
             "reason": {
+              "description": "Why it is missing.",
               "$ref": "#/$defs/Reason"
             }
           },
@@ -266,74 +298,79 @@
       ]
     },
     "Reason": {
-      "description": "Motivos tipados de por qué algo no se pudo leer.",
+      "description": "Typed reasons why something could not be read.",
       "oneOf": [
         {
-          "type": "string",
-          "enum": [
-            "encrypted",
-            "page_corrupt"
-          ]
-        },
-        {
-          "description": "Ningún formato conocido.",
+          "description": "No known format.",
           "type": "string",
           "const": "unrecognized"
         },
         {
-          "description": "Formato reconocido que la librería no lee (un `docx` empaquetado como zip).",
+          "description": "Recognized format the library does not read (a `docx` packaged as zip).",
           "type": "string",
           "const": "unsupported"
         },
         {
-          "description": "El archivo está roto (tabla de referencias, estructura).",
+          "description": "The file is broken (xref table, structure).",
           "type": "string",
           "const": "broken_file"
         },
         {
-          "description": "Una estrategia falló al correr (el OCR no respondió).",
+          "description": "The file is encrypted.",
+          "type": "string",
+          "const": "encrypted"
+        },
+        {
+          "description": "A page could not be extracted or rendered.",
+          "type": "string",
+          "const": "page_corrupt"
+        },
+        {
+          "description": "A strategy failed to run (OCR did not respond).",
           "type": "string",
           "const": "strategy_failed"
         },
         {
-          "description": "El flujo decidió no confiar en la superficie.",
+          "description": "The pipeline chose not to trust the surface.",
           "type": "string",
           "const": "quarantined"
         }
       ]
     },
     "Source": {
-      "description": "De dónde salió el texto de un glifo.",
+      "description": "Where a glyph's text came from.",
       "oneOf": [
         {
-          "description": "La capa de texto del archivo, tal como la entrega.",
+          "description": "The file's text layer, as delivered.",
           "type": "string",
           "const": "native"
         },
         {
-          "description": "La capa de texto del archivo, corregida por una estrategia (por ejemplo, índices de\nglifo decodificados). La traza dice cuál.",
+          "description": "The file's text layer, corrected by a strategy (e.g. decoded glyph indices). The trace says which.",
           "type": "string",
           "const": "repaired"
         },
         {
-          "description": "Lo leyó un modelo (OCR).",
+          "description": "Read by a model (OCR).",
           "type": "string",
           "const": "ocr"
         }
       ]
     },
     "Step": {
-      "description": "Un paso de la traza. Todos tienen la misma forma: quién (con versión o modelo), si aceptó\nsu resultado, qué midió y una nota legible.",
+      "description": "One trace step. All share the same shape: who (with version or model), whether its result\nwas accepted, what it measured, and a readable note.",
       "type": "object",
       "properties": {
         "accepted": {
+          "description": "Whether its result was accepted.",
           "type": "boolean"
         },
         "by": {
-          "description": "`signals`, `policy`, `gid-mac`, `tesseract 5.4.0 spa.traineddata@…`, etc.",
+          "description": "Who produced the step, with version or model.",
           "type": "string"
         },
         "measures": {
+          "description": "What it measured.",
           "type": "object",
           "additionalProperties": {
             "type": "number",
@@ -341,6 +378,7 @@
           }
         },
         "note": {
+          "description": "A readable note.",
           "type": "string"
         }
       },
@@ -352,13 +390,15 @@
       ]
     },
     "Stroke": {
-      "description": "Trazo o rectángulo fino: rayas de totales, bordes de celda.",
+      "description": "Stroke or thin rectangle: total rules, cell borders.",
       "type": "object",
       "properties": {
         "bbox": {
+          "description": "Bounding box.",
           "$ref": "#/$defs/BBox"
         },
         "color": {
+          "description": "Stroke or fill color.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -370,10 +410,11 @@
           "minItems": 4
         },
         "filled": {
-          "description": "Word dibuja los bordes como rectángulos rellenos; otros generadores los trazan.",
+          "description": "Word draws borders as filled rectangles; other generators stroke them.",
           "type": "boolean"
         },
         "horizontal": {
+          "description": "Whether the line runs horizontally.",
           "type": "boolean"
         }
       },
@@ -385,18 +426,21 @@
       ]
     },
     "Surface": {
+      "description": "One sheet: its outcome and the trace that led to it.",
       "type": "object",
       "properties": {
         "index": {
+          "description": "Zero-based position in the document.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
         },
         "outcome": {
+          "description": "Whether the surface was drawn, and its content.",
           "$ref": "#/$defs/Outcome"
         },
         "trace": {
-          "description": "Lo que pasó, en orden: medidas, decisiones y estrategias.",
+          "description": "What happened, in order: measurements, decisions and strategies.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Step"
@@ -410,16 +454,19 @@
       ]
     },
     "Word": {
+      "description": "One word.",
       "type": "object",
       "properties": {
         "bbox": {
+          "description": "Bounding box in the reading frame.",
           "$ref": "#/$defs/BBox"
         },
         "bold": {
+          "description": "Whether the dominant font is bold.",
           "type": "boolean"
         },
         "color": {
-          "description": "`[r, g, b]`.",
+          "description": "Dominant color as `[r, g, b]`.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -431,27 +478,29 @@
           "minItems": 3
         },
         "confidence": {
-          "description": "La menor de sus glifos, en [0, 1].",
+          "description": "Lowest glyph confidence, in [0, 1].",
           "type": "number",
           "format": "float"
         },
         "font": {
-          "description": "La familia: `ABCDEF+TimesNewRomanPS-BoldMT` → `TimesNewRoman`.",
+          "description": "Family: `ABCDEF+TimesNewRomanPS-BoldMT` → `TimesNewRoman`.",
           "type": "string"
         },
         "italic": {
+          "description": "Whether the dominant font is italic.",
           "type": "boolean"
         },
         "size": {
-          "description": "El tamaño dominante de sus glifos, en puntos.",
+          "description": "Dominant glyph size, in points.",
           "type": "number",
           "format": "float"
         },
         "source": {
-          "description": "La procedencia menos confiable de sus glifos: OCR antes que reparado, reparado antes\nque nativo.",
+          "description": "Least trusted source among its glyphs: OCR over repaired, repaired over native.",
           "$ref": "#/$defs/Source"
         },
         "text": {
+          "description": "Text content.",
           "type": "string"
         }
       },

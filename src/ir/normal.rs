@@ -1,62 +1,64 @@
-//! Superficie normalizada: los glifos legibles agrupados en palabras y líneas, con el formato
-//! resuelto por palabra (familia sin prefijos de subconjunto, color sin alfa) y de dónde salió
-//! cada palabra.
-//!
-//! No interpreta: no hay bloques, tablas ni títulos. Eso es de quien consuma esta salida.
-//!
-//! **Marco de lectura.** Cada línea lleva el ángulo de su texto. Para `angle` 0 las
-//! coordenadas son las de la superficie; para otro ángulo son las del marco girado en el que
-//! el texto queda horizontal (así se comparan huecos y baselines igual que en el texto
-//! normal).
-
 use crate::ir::{BBox, Fill, ImageBox, LinkBox, Source, Stroke};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// A surface normalized into lines and words.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Normal {
+    /// Page width in points.
     pub width: f32,
+    /// Page height in points.
     pub height: f32,
-    /// De arriba hacia abajo dentro de cada ángulo; los ángulos, de menor a mayor.
+    /// Top to bottom within each angle; angles ascending.
     pub lines: Vec<Line>,
+    /// Strokes and thin rectangles.
     pub strokes: Vec<Stroke>,
+    /// Filled areas.
     pub fills: Vec<Fill>,
+    /// Image placements.
     pub images: Vec<ImageBox>,
+    /// Link annotations.
     pub links: Vec<LinkBox>,
 }
 
+/// One line of text at a single angle.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Line {
-    /// Grados en sentido horario, como en `Glyph::angle`: 0, 90, 180 o 270 en la práctica.
+    /// Clockwise degrees, as in `Glyph::angle`: 0, 90, 180 or 270 in practice.
     pub angle: f32,
+    /// Baseline position in the reading frame.
     pub baseline: f32,
+    /// Bounding box in the reading frame.
     pub bbox: BBox,
-    /// De izquierda a derecha en el marco de lectura.
+    /// Left to right in the reading frame.
     pub words: Vec<Word>,
 }
 
+/// One word.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Word {
+    /// Text content.
     pub text: String,
+    /// Bounding box in the reading frame.
     pub bbox: BBox,
-    /// El tamaño dominante de sus glifos, en puntos.
+    /// Dominant glyph size, in points.
     pub size: f32,
-    /// La familia: `ABCDEF+TimesNewRomanPS-BoldMT` → `TimesNewRoman`.
+    /// Family: `ABCDEF+TimesNewRomanPS-BoldMT` → `TimesNewRoman`.
     pub font: String,
+    /// Whether the dominant font is bold.
     pub bold: bool,
+    /// Whether the dominant font is italic.
     pub italic: bool,
-    /// `[r, g, b]`.
+    /// Dominant color as `[r, g, b]`.
     pub color: [u8; 3],
-    /// La procedencia menos confiable de sus glifos: OCR antes que reparado, reparado antes
-    /// que nativo.
+    /// Least trusted source among its glyphs: OCR over repaired, repaired over native.
     pub source: Source,
-    /// La menor de sus glifos, en [0, 1].
+    /// Lowest glyph confidence, in [0, 1].
     pub confidence: f32,
 }
 
 impl Line {
-    /// Una caja de esta línea (la suya o la de una de sus palabras) llevada del marco de lectura
-    /// a la superficie, para dibujarla o compararla con la página. Con `angle` 0 es la misma.
+    /// Maps a box from this line's reading frame back to surface coordinates.
     pub fn on_surface(&self, b: &BBox) -> BBox {
         if self.angle == 0.0 {
             return *b;
@@ -72,11 +74,12 @@ impl Line {
 }
 
 impl Normal {
-    /// El texto de la superficie, una línea por renglón y las palabras separadas por un espacio.
+    /// The surface text, one line per row, words separated by a space.
     pub fn text(&self) -> String {
         self.lines.iter().map(|l| l.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
     }
 
+    /// All words in reading order.
     pub fn words(&self) -> impl Iterator<Item = &Word> {
         self.lines.iter().flat_map(|l| &l.words)
     }

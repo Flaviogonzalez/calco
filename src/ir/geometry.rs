@@ -1,145 +1,180 @@
-//! Geometría de una superficie (una hoja de PDF, una imagen): lo que se dibuja, sin
-//! interpretar.
-//!
-//! **Espacio de coordenadas.** Puntos PDF (1/72") en el espacio de *visualización*: la página
-//! tal como se ve, después de aplicar `/Rotate` y con el origen en la esquina superior
-//! izquierda de la CropBox (o de la MediaBox si no hay CropBox); `y` crece hacia abajo.
-//! `width` y `height` son el tamaño visible. Un contenido fuera de la caja visible conserva
-//! sus coordenadas, que pueden quedar negativas o pasar del borde.
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// An axis-aligned box in points, origin top-left.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BBox {
+    /// Left edge.
     pub x0: f32,
+    /// Top edge.
     pub y0: f32,
+    /// Right edge.
     pub x1: f32,
+    /// Bottom edge.
     pub y1: f32,
 }
 
 impl BBox {
+    /// Horizontal extent.
     pub fn width(&self) -> f32 {
         self.x1 - self.x0
     }
 
+    /// Vertical extent.
     pub fn height(&self) -> f32 {
         self.y1 - self.y0
     }
 
+    /// Width times height.
     pub fn area(&self) -> f32 {
         self.width() * self.height()
     }
 
+    /// The smallest box containing both.
     pub fn union(self, o: BBox) -> BBox {
         BBox { x0: self.x0.min(o.x0), y0: self.y0.min(o.y0), x1: self.x1.max(o.x1), y1: self.y1.max(o.y1) }
     }
 }
 
+/// How a glyph is painted (PDF text render mode).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RenderMode {
+    /// Filled: ordinary text.
     Fill,
+    /// Stroked outline.
     Stroke,
+    /// Filled and stroked.
     FillStroke,
-    /// Modo 3: típico del OCR previo superpuesto a un escaneo.
+    /// Render mode 3: typical of a prior OCR layer over a scan.
     Invisible,
+    /// Used only as a clipping path.
     Clip,
 }
 
-/// Color RGBA de 8 bits por canal.
+/// RGBA, 8 bits per channel.
 pub type Rgba = [u8; 4];
 
-/// El color que se usa cuando el archivo no declara uno: negro opaco, que es como se dibuja.
+/// Opaque black, the default text color.
 pub const BLACK: Rgba = [0, 0, 0, 255];
 
-/// De dónde salió el texto de un glifo.
+/// Where a glyph's text came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
-    /// La capa de texto del archivo, tal como la entrega.
+    /// The file's text layer, as delivered.
     Native,
-    /// La capa de texto del archivo, corregida por una estrategia (por ejemplo, índices de
-    /// glifo decodificados). La traza dice cuál.
+    /// The file's text layer, corrected by a strategy (e.g. decoded glyph indices). The trace says which.
     Repaired,
-    /// Lo leyó un modelo (OCR).
+    /// Read by a model (OCR).
     Ocr,
 }
 
+/// One glyph, or one OCR word.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Glyph {
-    /// Un carácter para el texto nativo; la palabra entera para el OCR, que no sabe dónde
-    /// empieza cada letra.
+    /// One character for native text; the whole word for OCR, which does not know where each letter starts.
     pub text: String,
+    /// Bounding box.
     pub bbox: BBox,
-    /// Origen sobre la baseline.
+    /// Origin on the baseline.
     pub origin: (f32, f32),
+    /// Font size in points.
     pub size: f32,
-    /// El nombre de la fuente como lo da el archivo; `ocr` para el OCR.
+    /// Font name as given by the file; `ocr` for OCR.
     pub font: String,
-    /// Lo resuelve quien extrae, con lo que sabe del formato (para un PDF, el nombre de la
-    /// fuente manda sobre el peso declarado).
+    /// Resolved by the extractor from format knowledge (for PDF, the font name wins over the declared weight).
     pub bold: bool,
+    /// Whether the font is italic.
     pub italic: bool,
-    /// Grados en sentido horario respecto de la horizontal de lectura, en [0, 360).
-    /// 0 es texto normal; 90, texto que baja; 270, texto que sube (sellos, márgenes).
+    /// Clockwise degrees from the reading horizontal, in [0, 360).
+    /// 0 is normal text; 90 runs downward; 270 runs upward (stamps, margins).
     pub angle: f32,
+    /// How the glyph is painted.
     pub render_mode: RenderMode,
-    /// [`BLACK`] si el archivo no lo declara.
+    /// Opaque black when the file does not declare one.
     pub color: Rgba,
+    /// Where the text came from.
     pub source: Source,
-    /// En [0, 1]: 1 para el texto nativo o reparado, la del modelo para el OCR.
+    /// In [0, 1]: 1 for native or repaired text, the model's for OCR.
     pub confidence: f32,
 }
 
-/// Trazo o rectángulo fino: rayas de totales, bordes de celda.
+/// Stroke or thin rectangle: total rules, cell borders.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Stroke {
+    /// Bounding box.
     pub bbox: BBox,
+    /// Whether the line runs horizontally.
     pub horizontal: bool,
-    /// Word dibuja los bordes como rectángulos rellenos; otros generadores los trazan.
+    /// Word draws borders as filled rectangles; other generators stroke them.
     pub filled: bool,
+    /// Stroke or fill color.
     pub color: Rgba,
 }
 
-/// Rectángulo relleno que no es fino: sombreado de filas, recuadros, máscaras blancas que
-/// tapan contenido. Los que cubren casi toda la página (fondos) no se incluyen.
+/// Filled rectangle that is not thin: row shading, boxes, white masks over content.
+/// Page-sized backgrounds are excluded.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Fill {
+    /// Bounding box.
     pub bbox: BBox,
+    /// Fill color.
     pub color: Rgba,
 }
 
-/// Dónde hay una imagen. Los píxeles no viajan: quien los necesite renderiza la superficie.
+/// Where an image is. Pixels are not included: render the surface if you need them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ImageBox {
+    /// Bounding box.
     pub bbox: BBox,
 }
 
-/// Una zona que lleva a una URL (una anotación de vínculo).
+/// An area that links to a URL (a link annotation).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LinkBox {
+    /// Clickable area.
     pub bbox: BBox,
+    /// Target URL.
     pub uri: String,
 }
 
+/// Everything extracted from one surface, before normalization.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Geometry {
+    /// Page width in points.
     pub width: f32,
+    /// Page height in points.
     pub height: f32,
-    /// `/Rotate` que se aplicó para llegar al espacio de visualización (0, 90, 180, 270).
+    /// `/Rotate` applied to reach display space (0, 90, 180, 270).
     pub rotation: u16,
-    /// Objetos de texto de la página (≈ operadores `Tj`/`TJ`), dibujen o no algún glifo.
+    /// Text objects on the page (≈ `Tj`/`TJ` operators), whether or not they draw a glyph.
     pub text_objects: u32,
+    /// Glyphs in content-stream order.
     pub glyphs: Vec<Glyph>,
+    /// Strokes and thin rectangles.
     pub strokes: Vec<Stroke>,
+    /// Filled areas.
     pub fills: Vec<Fill>,
+    /// Image placements.
     pub images: Vec<ImageBox>,
+    /// Link annotations.
     pub links: Vec<LinkBox>,
 }
 
 impl Geometry {
+    /// An empty surface of the given size.
     pub fn new(width: f32, height: f32) -> Self {
-        Geometry { width, height, rotation: 0, text_objects: 0, glyphs: vec![], strokes: vec![], fills: vec![], images: vec![], links: vec![] }
+        Geometry {
+            width,
+            height,
+            rotation: 0,
+            text_objects: 0,
+            glyphs: vec![],
+            strokes: vec![],
+            fills: vec![],
+            images: vec![],
+            links: vec![],
+        }
     }
 }

@@ -1,33 +1,29 @@
-//! Zip: las entradas de un archivo comprimido, para que el flujo las vuelva a mirar con
-//! [`crate::sniff`].
-//!
-//! Un zip con la forma de un paquete de documento (Office, OpenDocument, EPUB) es un documento,
-//! no una carpeta: no se desarma y vuelve como [`Reason::Unsupported`].
-
 use crate::ir::{Failure, Reason};
 use std::io::{Cursor, Read, Seek};
 
-/// Límites contra zips patológicos.
+/// Archives with more entries are rejected.
 pub const MAX_ENTRIES: usize = 10_000;
+/// Entries larger than this are rejected.
 pub const MAX_ENTRY_BYTES: u64 = 1 << 30;
 
-/// Un archivo de adentro, con su ruta dentro del zip.
+/// One file inside an archive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
+    /// Path inside the archive.
     pub name: String,
+    /// Uncompressed content.
     pub bytes: Vec<u8>,
 }
 
-/// Las entradas del zip, en orden; las carpetas no cuentan. El error de afuera es del zip
-/// entero (ilegible, un paquete de documento, demasiadas entradas); los de adentro, de una
-/// entrada.
+/// Reads every file entry, rejecting document packages such as docx or epub.
 pub fn entries(bytes: &[u8]) -> Result<Vec<Result<Entry, Failure>>, Failure> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| Failure::new(Reason::BrokenFile, format!("zip ilegible: {e}")))?;
+    let mut archive =
+        zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| Failure::new(Reason::BrokenFile, format!("unreadable zip: {e}")))?;
     if let Some(kind) = package_kind(&archive) {
-        return Err(Failure::new(Reason::Unsupported, format!("documento {kind} empaquetado como zip")));
+        return Err(Failure::new(Reason::Unsupported, format!("{kind} document packaged as zip")));
     }
     if archive.len() > MAX_ENTRIES {
-        return Err(Failure::new(Reason::Unsupported, format!("zip con {} entradas (máximo {MAX_ENTRIES})", archive.len())));
+        return Err(Failure::new(Reason::Unsupported, format!("zip with {} entries (max {MAX_ENTRIES})", archive.len())));
     }
     let mut out = Vec::new();
     for i in 0..archive.len() {
@@ -35,7 +31,7 @@ pub fn entries(bytes: &[u8]) -> Result<Vec<Result<Entry, Failure>>, Failure> {
             Ok(e) if e.is_file() => e,
             Ok(_) => continue,
             Err(e) => {
-                out.push(Err(Failure::new(Reason::BrokenFile, format!("entrada {i}: {e}"))));
+                out.push(Err(Failure::new(Reason::BrokenFile, format!("entry {i}: {e}"))));
                 continue;
             }
         };
@@ -53,8 +49,6 @@ pub fn entries(bytes: &[u8]) -> Result<Vec<Result<Entry, Failure>>, Failure> {
     Ok(out)
 }
 
-/// `docx`/`xlsx`/`pptx` por la carpeta principal de un paquete OOXML, `odf` si trae
-/// `mimetype` y `content.xml`, o `epub` si trae `mimetype` y `META-INF/container.xml`.
 fn package_kind<R: Read + Seek>(archive: &zip::ZipArchive<R>) -> Option<&'static str> {
     let names: Vec<&str> = archive.file_names().collect();
     let has = |n: &str| names.contains(&n);
@@ -101,15 +95,24 @@ mod tests {
 
     #[test]
     fn each_file_comes_back_as_an_entry() {
-        let bytes = zip(&[("balances/a.PDF", b"%PDF-1.7"), ("leeme.txt", b"hola")]);
+        let bytes = zip(&[("reports/a.PDF", b"%PDF-1.7"), ("readme.txt", b"hello")]);
         assert_eq!(crate::sniff(&bytes), crate::Kind::Zip);
         let got: Vec<Entry> = entries(&bytes).unwrap().into_iter().map(Result::unwrap).collect();
-        assert_eq!(got, [Entry { name: "balances/a.PDF".into(), bytes: b"%PDF-1.7".to_vec() }, Entry { name: "leeme.txt".into(), bytes: b"hola".to_vec() }]);
+        assert_eq!(
+            got,
+            [
+                Entry { name: "reports/a.PDF".into(), bytes: b"%PDF-1.7".to_vec() },
+                Entry { name: "readme.txt".into(), bytes: b"hello".to_vec() }
+            ]
+        );
     }
 
     #[test]
     fn document_packages_are_not_unpacked() {
-        for files in [vec![("[Content_Types].xml", &b"<Types/>"[..]), ("word/document.xml", b"<w:document/>")], vec![("mimetype", &b"application/epub+zip"[..]), ("META-INF/container.xml", b"<container/>")]] {
+        for files in [
+            vec![("[Content_Types].xml", &b"<Types/>"[..]), ("word/document.xml", b"<w:document/>")],
+            vec![("mimetype", &b"application/epub+zip"[..]), ("META-INF/container.xml", b"<container/>")],
+        ] {
             let err = entries(&zip(&files)).unwrap_err();
             assert_eq!(err.reason, Reason::Unsupported, "{err}");
         }

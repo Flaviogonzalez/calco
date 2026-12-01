@@ -1,0 +1,19 @@
+---
+source: tests/decisions.rs
+expression: table
+---
+glyphs | image_cover | strokes | unmapped_ratio | action | rule
+0 | 0 | 0 | 0 | Keep | 
+0 | 1 | 0 | 0 | Ocr | scan
+19 | 0.51 | 0 | 0 | Ocr | scan
+19 | 0.5 | 0 | 0 | Keep | 
+20 | 1 | 0 | 0 | Keep | 
+0 | 0 | 40 | 0 | Ocr | text_as_curves
+19 | 0 | 39 | 0 | Keep | 
+19 | 0 | 40 | 0 | Ocr | text_as_curves
+20 | 0 | 40 | 0 | Keep | 
+20 | 0 | 0 | 0.1 | Keep | 
+20 | 0 | 0 | 0.11 | OcrReplace | no_unicode
+500 | 0 | 0 | 1 | OcrReplace | no_unicode
+0 | 1 | 40 | 0 | Ocr | scan
+500 | 0 | 0 | 0 | Keep |

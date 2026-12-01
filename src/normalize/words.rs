@@ -1,43 +1,37 @@
-//! Glifos → palabras → líneas, solo con geometría.
-
 use crate::ir::{BBox, Geometry, Glyph, RenderMode, Source};
 
-/// Fracción del tamaño de fuente a partir de la cual un hueco entre glifos separa palabras,
-/// en una línea con espacios reales (que ya marcan los cortes) o sin un salto claro.
 const WORD_GAP: f32 = 0.2;
 
-/// Corte bimodal: el grupo de huecos entre palabras empieza en al menos 0,08 × tamaño, el
-/// de huecos dentro de una palabra termina en 0,2 como mucho, y el salto entre los dos es
-/// de al menos 0,03. Calibrado con `examples/wordgap.rs` sobre 1.669 páginas nativas a las
-/// que se les quitaron los espacios: la cobertura de los cortes pasa de 0,982 (umbral fijo)
-/// a 0,999, con la misma precisión (0,955).
 const GAP_WORD_MIN: f32 = 0.08;
 const GAP_INTRA_MAX: f32 = 0.2;
 const GAP_JUMP_MIN: f32 = 0.03;
 
+/// A word assembled from glyphs, before it becomes an [`crate::ir::Word`].
 #[derive(Debug, Clone)]
 pub struct Word {
+    /// Text content.
     pub text: String,
+    /// Bounding box in the reading frame.
     pub bbox: BBox,
+    /// Largest glyph size, in points.
     pub size: f32,
+    /// Whether the dominant font is bold.
     pub bold: bool,
+    /// Whether the dominant font is italic.
     pub italic: bool,
-    /// La procedencia menos confiable de sus glifos.
+    /// Least trusted source among its glyphs.
     pub source: Source,
-    /// La menor de sus glifos.
+    /// Lowest glyph confidence.
     pub confidence: f32,
-    /// La familia de la fuente de su primer glifo (`family`).
+    /// Font family.
     pub font: String,
-    /// El color de su primer glifo, `[r, g, b]`.
+    /// Dominant color as `[r, g, b]`.
     pub color: [u8; 3],
-    /// Tramos de glifos seguidos del mismo tamaño: (caracteres, tamaño, borde inferior). Un
-    /// superíndice pegado ("pesos¹") es un tramo más chico y más alto.
+    /// Runs of same-size glyphs: character count, size and lowest bottom edge.
     pub segs: Vec<(usize, f32, f32)>,
 }
 
-/// La familia de una fuente de PDF: sin el prefijo del subconjunto (`ABCDEF+`), sin la marca
-/// de las fuentes sintéticas (`*Tahoma-Bold-12356`), sin el estilo (`,Bold`, `-BoldMT`) ni los
-/// sufijos de la fundición (`MT`, `PS`). `TimesNewRomanPS-BoldMT` → `TimesNewRoman`.
+/// Font family without subset prefix or style: `ABCDEF+TimesNewRomanPS-BoldMT` → `TimesNewRoman`.
 pub fn family(name: &str) -> String {
     let name = match name.split_once('+') {
         Some((tag, rest)) if tag.len() == 6 && tag.bytes().all(|b| b.is_ascii_uppercase()) => rest,
@@ -45,7 +39,6 @@ pub fn family(name: &str) -> String {
     };
     let name = name.trim_start_matches('*');
     let name = name.split(',').next().unwrap_or(name);
-    // Lo que va después del primer guion es estilo o un número de la herramienta.
     let mut base = name.split('-').next().unwrap_or(name).trim().to_string();
     for suffix in ["PSMT", "MT", "PS"] {
         if base.len() > suffix.len() + 2
@@ -58,37 +51,39 @@ pub fn family(name: &str) -> String {
     if base.is_empty() { name.to_string() } else { base }
 }
 
+/// Words sharing a baseline.
 #[derive(Debug, Clone)]
 pub struct Line {
+    /// Baseline position in the reading frame.
     pub baseline: f32,
+    /// Words, left to right.
     pub words: Vec<Word>,
 }
 
 impl Line {
+    /// Bounding box of its words.
     pub fn bbox(&self) -> BBox {
         union(self.words.iter().map(|w| w.bbox))
     }
 
+    /// Largest word size, in points.
     pub fn size(&self) -> f32 {
         self.words.iter().map(|w| w.size).fold(0.0, f32::max)
     }
 
+    /// Vertical center of its bounding box.
     pub fn centre(&self) -> f32 {
         let b = self.bbox();
         (b.y0 + b.y1) / 2.0
     }
 }
 
-pub fn union(mut boxes: impl Iterator<Item = BBox>) -> BBox {
+pub(crate) fn union(mut boxes: impl Iterator<Item = BBox>) -> BBox {
     let first = boxes.next().unwrap_or(BBox { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 });
     boxes.fold(first, BBox::union)
 }
 
-/// Los glifos legibles de la página, agrupados por ángulo (el horizontal primero) y llevados
-/// a un marco donde se leen de izquierda a derecha.
-///
-/// El texto invisible (modo 3) solo cuenta si está sobre una imagen: es el OCR previo de un
-/// escaneo. En otro lugar es texto que el autor escondió y no se lee.
+/// Visible glyphs grouped by reading angle and rotated into each group's reading frame, angles ascending.
 pub fn readable(g: &Geometry) -> Vec<(f32, Vec<Glyph>)> {
     let over_image = |b: &BBox| {
         let (cx, cy) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
@@ -111,7 +106,6 @@ pub fn readable(g: &Geometry) -> Vec<(f32, Vec<Glyph>)> {
     groups
 }
 
-/// El glifo en un marco girado `-angle`, donde su texto queda horizontal.
 fn unrotate(g: &Glyph, angle: f32) -> Glyph {
     let (s, c) = angle.to_radians().sin_cos();
     let rot = |(x, y): (f32, f32)| (x * c + y * s, -x * s + y * c);
@@ -124,27 +118,23 @@ fn unrotate(g: &Glyph, angle: f32) -> Glyph {
     Glyph { bbox: BBox { x0: min(xs), y0: min(ys), x1: max(xs), y1: max(ys) }, origin: rot(g.origin), ..g.clone() }
 }
 
-/// Umbral de corte para una línea sin espacios reales: los huecos entre glifos suelen
-/// formar dos grupos (dentro de una palabra y entre palabras) y el corte va en el salto más
-/// grande entre los dos. Si no hay un salto claro, el umbral fijo.
-pub fn gap_threshold(row: &[&Glyph]) -> f32 {
+pub(crate) fn gap_threshold(row: &[&Glyph]) -> f32 {
     let mut gs: Vec<f32> = row.windows(2).map(|w| (w[1].bbox.x0 - w[0].bbox.x1) / size(w[1])).filter(|g| *g < 1.0).collect();
     gs.sort_by(f32::total_cmp);
-    let best = gs.windows(2).filter(|w| w[1] >= GAP_WORD_MIN && w[0] <= GAP_INTRA_MAX).max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])));
+    let best =
+        gs.windows(2).filter(|w| w[1] >= GAP_WORD_MIN && w[0] <= GAP_INTRA_MAX).max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])));
     match best {
         Some(w) if w[1] - w[0] >= GAP_JUMP_MIN => (w[0] + w[1]) / 2.0,
         _ => WORD_GAP,
     }
 }
 
-/// `g` es una copia corrida de `p` (la negrita simulada redibujando cada glifo).
 fn fake_bold(p: &Glyph, g: &Glyph) -> bool {
     let shift = (p.bbox.x0 - g.bbox.x0).abs();
     shift < 0.25 * size(g) && shift < 0.5 * p.bbox.width()
 }
 
-/// La procedencia menos confiable de las dos: OCR antes que reparado, reparado antes que nativo.
-pub fn weakest(a: Source, b: Source) -> Source {
+pub(crate) fn weakest(a: Source, b: Source) -> Source {
     let rank = |s: Source| match s {
         Source::Native => 0,
         Source::Repaired => 1,
@@ -153,31 +143,15 @@ pub fn weakest(a: Source, b: Source) -> Source {
     if rank(b) > rank(a) { b } else { a }
 }
 
-pub fn size(g: &Glyph) -> f32 {
+pub(crate) fn size(g: &Glyph) -> f32 {
     if g.size > 0.5 { g.size } else { g.bbox.height().max(1.0) }
 }
 
-/// Cómo se cortan las palabras dentro de una línea.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Cut {
-    /// Espacios reales y huecos: lo que usa la normalización.
-    Geometry,
-    /// Solo espacios reales: la referencia contra la que se mide el corte por huecos.
-    SpacesOnly,
-}
-
-/// Líneas de arriba hacia abajo, cada una con sus palabras de izquierda a derecha.
+/// Groups glyphs already in one reading frame into lines and words.
 pub fn lines(glyphs: &[Glyph]) -> Vec<Line> {
-    lines_with(glyphs, Cut::Geometry)
-}
-
-pub fn lines_with(glyphs: &[Glyph], cut: Cut) -> Vec<Line> {
     let mut gs: Vec<&Glyph> = glyphs.iter().filter(|g| !g.text.is_empty()).collect();
     gs.sort_by(|a, b| a.origin.1.total_cmp(&b.origin.1).then(a.origin.0.total_cmp(&b.origin.0)));
 
-    // Una línea junta baselines dentro de 0,3 × tamaño. Las palabras de OCR tienen la
-    // baseline en el borde inferior de su caja, que baja con los descendentes: para ellas
-    // alcanza con que las cajas se superpongan en más de la mitad.
     let mut rows: Vec<(f32, BBox, Vec<&Glyph>)> = Vec::new();
     for g in gs {
         let joins = rows.last().is_some_and(|(base, bbox, row)| {
@@ -208,19 +182,26 @@ pub fn lines_with(glyphs: &[Glyph], cut: Cut) -> Vec<Line> {
                 split_next = true;
                 continue;
             }
-            // Negrita falsa: el mismo glifo dibujado dos veces, apenas corrido. El segundo tiene que
-            // caer sobre el primero (menos de medio ancho): una `ll` angosta queda a menos de
-            // 0,25 × tamaño y sin esa condición se perdía una `l` (`docs/experimentos/negrita-falsa.md`).
             if prev.is_some_and(|p| p.text == g.text && fake_bold(p, g) && p.source != Source::Ocr) {
                 continue;
             }
             let gap = prev.map_or(f32::MAX, |p| g.bbox.x0 - p.bbox.x1);
-            // Las palabras de OCR ya vienen cortadas: nunca se pegan entre sí.
             let ocr = g.source == Source::Ocr || prev.is_some_and(|p| p.source == Source::Ocr);
-            let by_gap = cut == Cut::Geometry && gap > word_gap * size(g);
+            let by_gap = gap > word_gap * size(g);
             if words.is_empty() || split_next || ocr || by_gap {
                 let color = [g.color[0], g.color[1], g.color[2]];
-                words.push(Word { text: String::new(), bbox: g.bbox, size: size(g), bold: true, italic: true, source: Source::Native, confidence: 1.0, font: family(&g.font), color, segs: vec![] });
+                words.push(Word {
+                    text: String::new(),
+                    bbox: g.bbox,
+                    size: size(g),
+                    bold: true,
+                    italic: true,
+                    source: Source::Native,
+                    confidence: 1.0,
+                    font: family(&g.font),
+                    color,
+                    segs: vec![],
+                });
             }
             let w = words.last_mut().unwrap();
             let n = g.text.chars().count();
@@ -273,8 +254,14 @@ mod tests {
 
     #[test]
     fn glyphs_become_words_by_gap_and_real_spaces() {
-        // "ab cd" con un espacio real, y "ef" lejos.
-        let gs = vec![glyph("a", 10.0, 20.0, 10.0), glyph("b", 15.0, 20.0, 10.0), glyph(" ", 20.0, 20.0, 10.0), glyph("c", 21.0, 20.0, 10.0), glyph("d", 26.0, 20.0, 10.0), glyph("e", 60.0, 20.5, 10.0)];
+        let gs = vec![
+            glyph("a", 10.0, 20.0, 10.0),
+            glyph("b", 15.0, 20.0, 10.0),
+            glyph(" ", 20.0, 20.0, 10.0),
+            glyph("c", 21.0, 20.0, 10.0),
+            glyph("d", 26.0, 20.0, 10.0),
+            glyph("e", 60.0, 20.5, 10.0),
+        ];
         let ls = lines(&gs);
         assert_eq!(ls.len(), 1);
         assert_eq!(ls[0].words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["ab", "cd", "e"]);
@@ -301,15 +288,15 @@ mod tests {
 
     #[test]
     fn fake_bold_duplicates_are_dropped() {
-        let gs = vec![glyph("T", 10.0, 20.0, 10.0), glyph("T", 10.3, 20.0, 10.0), glyph("o", 15.0, 20.0, 10.0), glyph("o", 15.3, 20.0, 10.0)];
+        let gs =
+            vec![glyph("T", 10.0, 20.0, 10.0), glyph("T", 10.3, 20.0, 10.0), glyph("o", 15.0, 20.0, 10.0), glyph("o", 15.3, 20.0, 10.0)];
         assert_eq!(lines(&gs)[0].words[0].text, "To");
     }
 
     #[test]
     fn a_narrow_double_l_is_not_fake_bold() {
-        // "ella" en una fuente donde la `l` mide 2,2 pt a 10 pt: la segunda `l` empieza 2,4 pt
-        // después de la primera, menos que 0,25 × tamaño.
-        let mut gs = vec![glyph("e", 10.0, 20.0, 10.0), glyph("l", 15.6, 20.0, 10.0), glyph("l", 18.0, 20.0, 10.0), glyph("a", 20.4, 20.0, 10.0)];
+        let mut gs =
+            vec![glyph("e", 10.0, 20.0, 10.0), glyph("l", 15.6, 20.0, 10.0), glyph("l", 18.0, 20.0, 10.0), glyph("a", 20.4, 20.0, 10.0)];
         for g in &mut gs[1..3] {
             g.bbox.x1 = g.bbox.x0 + 2.2;
         }
@@ -318,7 +305,6 @@ mod tests {
 
     #[test]
     fn rotated_text_reads_left_to_right_after_unrotating() {
-        // Texto que baja (90°): cada glifo más abajo que el anterior.
         let mut gs: Vec<Glyph> = ["S", "E", "L", "L", "O"]
             .iter()
             .enumerate()

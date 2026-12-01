@@ -1,30 +1,16 @@
-# Rust
 target/
-
-# Binarios de terceros (se bajan con vendor/fetch-pdfium.sh)
 vendor/pdfium/
 vendor/tessdata/
 vendor/tessdata_fast/
-spike/vendor/pdfium/
-
-# Salidas generadas por el spike
-spike/out/
-
-# Corpus: vive en cnv-etl, nunca se copia acá
+/spike/
 *.pdf
-
-# Editores / SO
 .vscode/
 .idea/
 Thumbs.db
 .DS_Store
-
-# Store local por defecto del engine
-.store/
-
-# Copia manual de la v3, anterior al repo
-.v3-backup/
-
-# Benchmark: el conjunto sintético se regenera con `bench synth` y las corridas son salida.
-# Los datos medidos sobre un corpus viven con el corpus (../cnv/bench).
 /bench/
+.store/
+.v3-backup/
+.claude/
+*.snap.new
+*.pending-snap

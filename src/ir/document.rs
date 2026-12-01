@@ -1,117 +1,140 @@
-//! El documento que arma un flujo: sus propiedades declaradas y, por cada superficie, el
-//! resultado y la traza de cómo se llegó a él.
-//!
-//! La librería no arma documentos sola: da las piezas ([`Surface`], [`Step`]) para que el flujo
-//! deje escrito qué midió, qué decidió y qué corrió en cada superficie. Esa traza es la
-//! herramienta de depuración: "página 4, `control_ratio` = 0,05, regla 3 → nativo".
-
 use crate::ir::Normal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// v2: crate único; glifos y palabras con procedencia y confianza siempre presentes; traza por
-/// superficie; sin store ni hashes.
+/// Current contract version.
 pub const VERSION: u32 = 2;
 
+/// A read document: declared metadata plus one surface per sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Document {
+    /// Contract version, [`VERSION`] when produced.
     pub version: u32,
+    /// What the file declares about itself.
     pub info: Info,
-    /// En el orden del documento, una por superficie (hoja).
+    /// In document order, one per surface (sheet).
     pub surfaces: Vec<Surface>,
 }
 
-/// Propiedades que el archivo declara de sí mismo, tal como vienen; cadena vacía si no está.
-/// Quien las consuma decide si le sirven: un título como "Microsoft Word - balance.docx" no
-/// es un título.
+/// Properties the file declares about itself, verbatim; empty string when absent.
+/// Consumers decide whether to trust them: a title like "Microsoft Word - balance.docx" is not a title.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Info {
+    /// Declared title.
     pub title: String,
+    /// Declared author.
     pub author: String,
+    /// Declared subject.
     pub subject: String,
+    /// Declared keywords.
     pub keywords: String,
-    /// ISO 8601 (`2026-08-31`) si se pudo leer; si no, tal como viene.
+    /// ISO 8601 (`2026-08-31`) when parseable; otherwise verbatim.
     pub created: String,
-    /// Las herramientas que produjeron el archivo, de la más vieja a la más nueva (historial
-    /// XMP, Creator, Producer). Es una etiqueta para agrupar, no para decidir.
+    /// Tools that produced the file, oldest first (XMP history, Creator, Producer).
+    /// A label for grouping, not for deciding.
     pub producers: Vec<String>,
 }
 
+/// One sheet: its outcome and the trace that led to it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Surface {
+    /// Zero-based position in the document.
     pub index: u32,
+    /// Whether the surface was drawn, and its content.
     pub outcome: Outcome,
-    /// Lo que pasó, en orden: medidas, decisiones y estrategias.
+    /// What happened, in order: measurements, decisions and strategies.
     pub trace: Vec<Step>,
 }
 
+/// What came out of reading a surface.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Outcome {
-    Drawn { normal: Normal },
-    /// No se pudo dibujar, o el flujo decidió no confiar en ella.
-    Missing { reason: Reason, detail: String },
+    /// Read and normalized.
+    Drawn {
+        /// The normalized content.
+        normal: Normal,
+    },
+    /// Could not be drawn, or the pipeline chose not to trust it.
+    Missing {
+        /// Why it is missing.
+        reason: Reason,
+        /// Details for humans.
+        detail: String,
+    },
 }
 
-/// Un paso de la traza. Todos tienen la misma forma: quién (con versión o modelo), si aceptó
-/// su resultado, qué midió y una nota legible.
+/// One trace step. All share the same shape: who (with version or model), whether its result
+/// was accepted, what it measured, and a readable note.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Step {
-    /// `signals`, `policy`, `gid-mac`, `tesseract 5.4.0 spa.traineddata@…`, etc.
+    /// Who produced the step, with version or model.
     pub by: String,
+    /// Whether its result was accepted.
     pub accepted: bool,
+    /// What it measured.
     pub measures: BTreeMap<String, f64>,
+    /// A readable note.
     pub note: String,
 }
 
 impl Step {
+    /// Starts a step attributed to `by`.
     pub fn new(by: impl Into<String>) -> Self {
         Step { by: by.into(), accepted: true, ..Step::default() }
     }
 
+    /// Sets whether the step's result was accepted.
     pub fn accepted(mut self, accepted: bool) -> Self {
         self.accepted = accepted;
         self
     }
 
+    /// Sets the step's measurements.
     pub fn measures(mut self, measures: BTreeMap<String, f64>) -> Self {
         self.measures = measures;
         self
     }
 
+    /// Sets the step's note.
     pub fn note(mut self, note: impl Into<String>) -> Self {
         self.note = note.into();
         self
     }
 }
 
-/// Motivos tipados de por qué algo no se pudo leer.
+/// Typed reasons why something could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
-    /// Ningún formato conocido.
+    /// No known format.
     Unrecognized,
-    /// Formato reconocido que la librería no lee (un `docx` empaquetado como zip).
+    /// Recognized format the library does not read (a `docx` packaged as zip).
     Unsupported,
-    /// El archivo está roto (tabla de referencias, estructura).
+    /// The file is broken (xref table, structure).
     BrokenFile,
+    /// The file is encrypted.
     Encrypted,
+    /// A page could not be extracted or rendered.
     PageCorrupt,
-    /// Una estrategia falló al correr (el OCR no respondió).
+    /// A strategy failed to run (OCR did not respond).
     StrategyFailed,
-    /// El flujo decidió no confiar en la superficie.
+    /// The pipeline chose not to trust the surface.
     Quarantined,
 }
 
-/// Algo que no se pudo leer, con su motivo y el detalle.
+/// Something that could not be read, with its reason and detail.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Failure {
+    /// Why it failed.
     pub reason: Reason,
+    /// Details for humans.
     pub detail: String,
 }
 
 impl Failure {
+    /// Creates a failure.
     pub fn new(reason: Reason, detail: impl Into<String>) -> Self {
         Failure { reason, detail: detail.into() }
     }
@@ -126,10 +149,12 @@ impl std::fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 impl Surface {
+    /// A drawn surface.
     pub fn drawn(index: u32, normal: Normal, trace: Vec<Step>) -> Self {
         Surface { index, outcome: Outcome::Drawn { normal }, trace }
     }
 
+    /// A surface that could not be read.
     pub fn missing(index: u32, failure: Failure, trace: Vec<Step>) -> Self {
         Surface { index, outcome: Outcome::Missing { reason: failure.reason, detail: failure.detail }, trace }
     }
