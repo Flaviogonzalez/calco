@@ -27,18 +27,23 @@ fn read(name: &str, bytes: &[u8]) -> serde_json::Value {
         Ok(doc) => serde_json::to_value(engine.document(&doc, name, 1, &Discard).0).unwrap(),
         Err(failure) => serde_json::to_value(failure).unwrap(),
     };
-    round(&mut value);
+    round(&mut value, 1000.0);
     value
 }
 
-fn round(value: &mut serde_json::Value) {
+fn round(value: &mut serde_json::Value, scale: f64) {
     match value {
         serde_json::Value::Number(n) if n.is_f64() => {
-            let x = (n.as_f64().unwrap() * 1000.0).round() / 1000.0;
+            let x = (n.as_f64().unwrap() * scale).round() / scale;
             *value = serde_json::json!(x + 0.0);
         }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(round),
-        serde_json::Value::Object(fields) => fields.values_mut().for_each(round),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| round(v, scale)),
+        serde_json::Value::Object(fields) => {
+            for (key, v) in fields {
+                let font_dependent = matches!(key.as_str(), "y0" | "y1" | "baseline");
+                round(v, if font_dependent { 1.0 } else { scale });
+            }
+        }
         _ => {}
     }
 }

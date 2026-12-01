@@ -23,20 +23,20 @@ expression: "read(stringify! (native_text), & text_pdf(0))"
           "lines": [
             {
               "angle": 0.0,
-              "baseline": 42.53,
+              "baseline": 43.0,
               "bbox": {
                 "x0": 20.0,
                 "x1": 79.34,
-                "y0": 29.14,
-                "y1": 42.53
+                "y0": 29.0,
+                "y1": 43.0
               },
               "words": [
                 {
                   "bbox": {
                     "x0": 20.0,
                     "x1": 47.34,
-                    "y0": 29.14,
-                    "y1": 42.53
+                    "y0": 29.0,
+                    "y1": 43.0
                   },
                   "bold": false,
                   "color": [
@@ -55,8 +55,8 @@ expression: "read(stringify! (native_text), & text_pdf(0))"
                   "bbox": {
                     "x0": 50.67,
                     "x1": 79.34,
-                    "y0": 29.14,
-                    "y1": 42.53
+                    "y0": 29.0,
+                    "y1": 43.0
                   },
                   "bold": false,
                   "color": [
@@ -75,20 +75,20 @@ expression: "read(stringify! (native_text), & text_pdf(0))"
             },
             {
               "angle": 0.0,
-              "baseline": 62.53,
+              "baseline": 63.0,
               "bbox": {
                 "x0": 20.0,
                 "x1": 80.7,
-                "y0": 49.14,
-                "y1": 62.53
+                "y0": 49.0,
+                "y1": 63.0
               },
               "words": [
                 {
                   "bbox": {
                     "x0": 20.0,
                     "x1": 58.69,
-                    "y0": 49.14,
-                    "y1": 62.53
+                    "y0": 49.0,
+                    "y1": 63.0
                   },
                   "bold": false,
                   "color": [
@@ -107,8 +107,8 @@ expression: "read(stringify! (native_text), & text_pdf(0))"
                   "bbox": {
                     "x0": 62.02,
                     "x1": 80.7,
-                    "y0": 49.14,
-                    "y1": 62.53
+                    "y0": 49.0,
+                    "y1": 63.0
                   },
                   "bold": false,
                   "color": [

@@ -23,20 +23,20 @@ expression: "read(stringify! (rotated_page), & text_pdf(90))"
           "lines": [
             {
               "angle": 90.0,
-              "baseline": -157.47,
+              "baseline": -157.0,
               "bbox": {
                 "x0": 20.0,
                 "x1": 79.34,
-                "y0": -170.86,
-                "y1": -157.47
+                "y0": -171.0,
+                "y1": -157.0
               },
               "words": [
                 {
                   "bbox": {
                     "x0": 20.0,
                     "x1": 47.34,
-                    "y0": -170.86,
-                    "y1": -157.47
+                    "y0": -171.0,
+                    "y1": -157.0
                   },
                   "bold": false,
                   "color": [
@@ -55,8 +55,8 @@ expression: "read(stringify! (rotated_page), & text_pdf(90))"
                   "bbox": {
                     "x0": 50.67,
                     "x1": 79.34,
-                    "y0": -170.86,
-                    "y1": -157.47
+                    "y0": -171.0,
+                    "y1": -157.0
                   },
                   "bold": false,
                   "color": [
@@ -75,20 +75,20 @@ expression: "read(stringify! (rotated_page), & text_pdf(90))"
             },
             {
               "angle": 90.0,
-              "baseline": -137.47,
+              "baseline": -137.0,
               "bbox": {
                 "x0": 20.0,
                 "x1": 80.7,
-                "y0": -150.86,
-                "y1": -137.47
+                "y0": -151.0,
+                "y1": -137.0
               },
               "words": [
                 {
                   "bbox": {
                     "x0": 20.0,
                     "x1": 58.69,
-                    "y0": -150.86,
-                    "y1": -137.47
+                    "y0": -151.0,
+                    "y1": -137.0
                   },
                   "bold": false,
                   "color": [
@@ -107,8 +107,8 @@ expression: "read(stringify! (rotated_page), & text_pdf(90))"
                   "bbox": {
                     "x0": 62.02,
                     "x1": 80.7,
-                    "y0": -150.86,
-                    "y1": -137.47
+                    "y0": -151.0,
+                    "y1": -137.0
                   },
                   "bold": false,
                   "color": [

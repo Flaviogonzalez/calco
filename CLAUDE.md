@@ -23,7 +23,9 @@ cargo test --all-features
 - For changes that affect reading, run `calco bench run` on the synthetic set before and after and
   attach `calco bench compare`; a PR that makes pages worse is not ready.
 - `tests/golden.rs` reads small generated PDFs end to end with the default policy and OCR off;
-  `tests/decisions.rs` is the decision table of the default rules. Both are `insta` snapshots in
+  `tests/decisions.rs` is the decision table of the default rules. Fixtures use non-embedded
+  Helvetica, which pdfium replaces with a different system font on each platform, so vertical
+  coordinates are compared in whole points. Both are `insta` snapshots in
   `tests/snapshots/`. A new reading case gets a fixture in `src/pdf/fixtures.rs` and a `golden!`
   line; a new rule or threshold gets rows in the table.
 - When a snapshot changes, review the diff with `cargo insta review` and accept it only if the new

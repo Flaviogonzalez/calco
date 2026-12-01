@@ -23,20 +23,20 @@ expression: "read(stringify! (link), & pdf_with_link(\"https://example.com\"))"
           "lines": [
             {
               "angle": 0.0,
-              "baseline": 107.53,
+              "baseline": 108.0,
               "bbox": {
                 "x0": 12.0,
                 "x1": 36.67,
-                "y0": 94.14,
-                "y1": 107.53
+                "y0": 94.0,
+                "y1": 108.0
               },
               "words": [
                 {
                   "bbox": {
                     "x0": 12.0,
                     "x1": 36.67,
-                    "y0": 94.14,
-                    "y1": 107.53
+                    "y0": 94.0,
+                    "y1": 108.0
                   },
                   "bold": false,
                   "color": [

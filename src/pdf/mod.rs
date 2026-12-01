@@ -171,7 +171,9 @@ impl<'a> Doc<'a> {
         }
         let mut pixels = Vec::with_capacity(w * h);
         for row in raw.chunks_exact(stride).take(h) {
-            pixels.extend(row[..w * 4].chunks_exact(4).map(|p| ((p[2] as u32 * 299 + p[1] as u32 * 587 + p[0] as u32 * 114) / 1000) as u8));
+            pixels.extend(
+                row[..w * 4].as_chunks::<4>().0.iter().map(|p| ((p[2] as u32 * 299 + p[1] as u32 * 587 + p[0] as u32 * 114) / 1000) as u8),
+            );
         }
         Ok(Gray { width: w, height: h, pixels })
     }
